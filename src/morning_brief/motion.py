@@ -47,6 +47,17 @@ SOUND_DIR = Path.home() / ".local/share/morning-brief/sound"
 
 # ---------------------------------------------------------------- sound kit
 
+BED_GAP_LUFS = -25.0
+BED_DUCK_LUFS = -33.0
+
+
+def measure_lufs(p: Path) -> float:
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(p), "-af", "ebur128",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    return float(m[-1]) if m else -16.0
+
+
 def _wav_info(p: Path) -> float:
     i = sf.info(str(p))
     return i.frames / i.samplerate
@@ -165,11 +176,12 @@ def load_kit(kit_dir: Path) -> dict[str, dict]:
                       and k != "duration_s"})
         if isinstance(top_marks.get(name), dict):
             marks.update(top_marks[name])
+        lufs = (e.get("loudness") or {}).get("lufs_i") if isinstance(e.get("loudness"), dict) else None
         out[name] = {"path": p, "duration_s": float(e.get("duration_s") or _wav_info(p)),
-                     "marks": marks}
+                     "marks": marks, "lufs": lufs if isinstance(lufs, (int, float)) else None}
     for p in kit_dir.glob("*.wav"):
         if p.stem not in out:
-            out[p.stem] = {"path": p, "duration_s": _wav_info(p), "marks": {}}
+            out[p.stem] = {"path": p, "duration_s": _wav_info(p), "marks": {}, "lufs": None}
     return out
 
 
@@ -234,6 +246,34 @@ def _quote(q: dict) -> dict:
             "times": [t for t, _ in q.get("series", [])]}
 
 
+ROLE_LABELS = {"anchor": "Anchor", "coanchor": "Co-anchor", "male": "Guest", "female": "Guest",
+               "guest_male": "Guest", "guest_female": "Guest"}
+
+
+def _on_screen(shot: dict, s0: int, s1: int) -> dict:
+    """What the graphics may show of the spoken text: never raw [S1] tags or
+    nonverbals. Dialogue turns get a share of the speech window in proportion to
+    their word count (the voice gives no per-turn timings)."""
+    from .speech import GUESTS, plain, strip_nonverbals, turns
+
+    say = shot.get("say", "")
+    tt = [(tag, strip_nonverbals(chunk)) for tag, chunk in turns(say)]
+    tt = [(tag, c) for tag, c in tt if c]
+    cast = shot.get("cast") or {}
+    names = shot.get("cast_names") or {}
+    total = sum(len(c.split()) for _, c in tt) or 1
+    out_turns, acc = [], float(s0)
+    for tag, c in tt:
+        role = cast.get(tag, "anchor" if tag == "S1" else "coanchor")
+        guest = role in GUESTS
+        name = names.get(tag) or (shot.get("quote_of") if guest else None) or ROLE_LABELS.get(role, tag)
+        a = acc
+        acc += len(c.split()) / total * (s1 - s0)
+        out_turns.append({"tag": tag, "role": role, "guest": guest, "name": name, "text": c,
+                          "from": int(round(a)), "to": int(round(acc))})
+    return {"text": plain(say), "turns": out_turns}
+
+
 def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
                clock_start_s: int) -> dict:
     """Lay out the whole show in frames. Every path in the plan is relative to `pub`."""
@@ -262,11 +302,26 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
     for name, s in kit.items():
         rel = f"sound/{Path(s['path']).name}"
         _link(Path(s["path"]), pub / rel)
-        sounds[name] = {"src": rel, "frames": math.ceil(s["duration_s"] * FPS), "marks": s["marks"]}
+        sounds[name] = {"src": rel, "frames": math.ceil(s["duration_s"] * FPS), "marks": s["marks"],
+                        "lufs": s.get("lufs")}
 
     def pick(prefix: str, k: int = 0) -> str | None:
         names = sorted(n for n in sounds if n.startswith(prefix))
         return names[k % len(names)] if names else None
+
+    def mark(name: str | None, keys: tuple[str, ...], default: float) -> float:
+        m = sounds.get(name or "", {}).get("marks", {})
+        for k in keys:
+            if isinstance(m.get(k), (int, float)):
+                return float(m[k])
+        return default
+
+    def at_peak(name: str | None, frame: int, keys: tuple[str, ...] = ("hit_s", "peak_s")) -> int:
+        """Start frame so the sound's hit (or, without a mark, its middle) lands on `frame`."""
+        if not name:
+            return frame
+        f = int(round(mark(name, keys, sounds[name]["frames"] / FPS / 2) * FPS))
+        return max(0, frame - f)
 
     quotes = {q["symbol"]: q for q in ctx["quotes"]}
     slam_s = float(sounds.get("open_theme", {}).get("marks", {}).get("slam_s", 3.6))
@@ -289,11 +344,13 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
                              "title": seg["title"], "seg": seg["id"], "featured": featured,
                              "index": si})
             sting = "breaking_alert" if featured and "breaking_alert" in sounds else pick("segment_sting", si)
+            # the title lands about 14 frames into the bumper; the red panel crosses at -4
             if sting:
-                sfx.append({"sound": sting, "from": pos + 4, "volume": 0.55})
+                hit = at_peak(sting, pos + 14) if sting != "breaking_alert" else pos - 2
+                sfx.append({"sound": sting, "from": hit, "volume": 0.5})
             w = pick("whoosh", si)
             if w:
-                sfx.append({"sound": w, "from": pos, "volume": 0.5})
+                sfx.append({"sound": w, "from": at_peak(w, pos - 4), "volume": 0.45})
             pos += BUMPER_FRAMES
         for k, shot in enumerate(seg["shots"]):
             shot_no += 1
@@ -352,14 +409,15 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
                     "featured": featured, "last": last, "audio": audio_rel,
                     "speech": [int(round(lead * FPS)), int(round((lead + dur) * FPS))],
                     "visual": vis, "lower_third": {"title": l3.get("title", ""), "sub": l3.get("sub", "")},
-                    "credit": credit, "say": shot["say"],
-                    "speaker": shot.get("speaker") or "anchor", "quote_of": shot.get("quote_of")}
+                    "credit": credit, "quote_of": shot.get("quote_of"),
+                    "speaker": shot.get("speaker") or "anchor",
+                    **_on_screen(shot, int(round(lead * FPS)), int(round((lead + dur) * FPS)))}
             timeline.append(item)
             has_l3 = vis["type"] != "title" and not last and (l3.get("title") or l3.get("sub"))
             if has_l3:
                 w = pick("whoosh", shot_no)
                 if w:
-                    sfx.append({"sound": w, "from": pos + L3_IN_FRAME, "volume": 0.28})
+                    sfx.append({"sound": w, "from": at_peak(w, pos + L3_IN_FRAME + 5), "volume": 0.25})
             if vis["type"] in ("chart", "board"):
                 h = pick("hit")
                 if h:
@@ -372,8 +430,9 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
     if "outro_theme" in sounds:
         ot = sounds["outro_theme"]
         start = max(outro["from"], total - ot["frames"])
-        sfx.append({"sound": "outro_theme", "from": start, "volume": 0.8})
-        outro["outro_hit"] = start - outro["from"] + int(round(float(ot["marks"].get("hit_s", 2.2)) * FPS))
+        sfx.append({"sound": "outro_theme", "from": start, "volume": 0.6})
+        outro["outro_hit"] = start - outro["from"] + int(round(
+            mark("outro_theme", ("hit_s", "final_hit_s", "slam_s"), 2.2) * FPS))
     else:
         outro["outro_hit"] = outro["frames"] - 3 * FPS
 
@@ -381,10 +440,18 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
     bed_plan = None
     if bed:
         m = bed["marks"]
+        # Gains from the bed's loudness, so a -24 LUFS mastered bed and the -15 LUFS
+        # placeholder both sit at about BED_GAP_LUFS in gaps and BED_DUCK_LUFS under speech
+        # (the Kokoro voice measures about -19 LUFS).
+        lufs = bed.get("lufs")
+        if lufs is None:
+            lufs = measure_lufs(pub / bed["src"])
+        high = min(1.0, 10 ** ((BED_GAP_LUFS - lufs) / 20))
+        low = min(high, 10 ** ((BED_DUCK_LUFS - lufs) / 20))
         bed_plan = {"sound": "bed_loop", "from": max(0, int(round(slam_s * FPS)) + 2 * FPS),
                     "to": total, "loop_start": int(round(float(m.get("loop_start_s", 0)) * FPS)),
                     "loop_end": int(round(float(m.get("loop_end_s", bed["frames"] / FPS)) * FPS)),
-                    "high": 0.30, "low": 0.08, "fade_out_from": outro["from"] + outro["speech"][1]}
+                    "high": round(high, 3), "low": round(low, 3), "fade_out_from": outro["from"] + outro["speech"][1]}
 
     return {
         "fps": FPS, "width": W, "height": H, "totalFrames": total,
@@ -435,7 +502,8 @@ def render(scr: dict, ctx: dict, cfg, day: Path, out_mp4: Path, log: Log,
     node_modules = MOTION_DIR / "node_modules" / "@remotion" / "cli"
     if not node_modules.exists():
         raise RuntimeError(f"Remotion is not installed ({node_modules} missing; run ownbox update)")
-    items = [(f"s{si:02d}_{k:02d}", sh["say"]) for si, seg in enumerate(scr["segments"])
+    items = [(f"s{si:02d}_{k:02d}", sh["say"], sh.get("speaker"), sh.get("cast"))
+             for si, seg in enumerate(scr["segments"])
              for k, sh in enumerate(seg["shots"])]
     voice_man = synth_all(cfg, items, day / "voice", log)
 

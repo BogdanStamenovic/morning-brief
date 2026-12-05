@@ -37,10 +37,15 @@ export type ShotItem = {
 	lower_third: {title: string; sub: string};
 	credit: string | null;
 	outro_hit?: number;
-	say: string;
+	text: string;
+	turns: Turn[];
 	speaker: string;
 	quote_of: string | null;
 };
+
+/** A dialogue turn, already cleaned of tags and nonverbals; from/to are shot-relative
+ * frames, apportioned by word count. */
+export type Turn = {tag: string; role: string; guest: boolean; name: string; text: string; from: number; to: number};
 
 export type OpenItem = {kind: 'open'; from: number; frames: number; slam: number};
 export type BumperItem = {kind: 'bumper'; from: number; frames: number; title: string; seg: string; featured: boolean; index: number};

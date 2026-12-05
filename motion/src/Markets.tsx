@@ -17,8 +17,8 @@ export const Chart: React.FC<{q: Quote; f: number; dur: number}> = ({q, f, dur})
 	const col = up ? C.up : C.down;
 	const X0 = 140;
 	const X1 = 1780;
-	const Y0 = 330;
-	const Y1 = 830;
+	const Y0 = 320;
+	const Y1 = 700;
 	let lo = Math.min(...s);
 	let hi = Math.max(...s);
 	const pad = (hi - lo) * 0.12 || 1;
@@ -88,7 +88,7 @@ export const Chart: React.FC<{q: Quote; f: number; dur: number}> = ({q, f, dur})
 					</>
 				)}
 			</svg>
-			<div style={{position: 'absolute', left: 140, bottom: 200, fontFamily: INTER, fontSize: 22, color: C.muted}}>Source: Yahoo Finance · as of {(q.as_of || '').replace('T', ' ')} UTC</div>
+			<div style={{position: 'absolute', left: 140, top: 770, fontFamily: INTER, fontSize: 22, color: C.muted}}>Source: Yahoo Finance · as of {(q.as_of || '').replace('T', ' ')} UTC</div>
 		</AbsoluteFill>
 	);
 };
@@ -112,7 +112,7 @@ const Spark: React.FC<{s: number[]; col: string; p: number}> = ({s, col, p}) => 
 /** Market board: rows slide in staggered; values count up; change colour by direction. */
 export const Board: React.FC<{quotes: Quote[]; since: string; f: number}> = ({quotes, since, f}) => (
 	<AbsoluteFill>
-		<div style={{position: 'absolute', left: 120, right: 120, top: 110}}>
+		<div style={{position: 'absolute', left: 120, right: 120, top: 140}}>
 			<div style={{display: 'flex', alignItems: 'center', gap: 18, opacity: enter(f, 0, 12)}}>
 				<div style={{width: 60, height: 8, background: C.red}} />
 				<div style={{fontFamily: OSWALD, fontWeight: 600, letterSpacing: 6, color: C.red, fontSize: 34}}>MARKETS</div>

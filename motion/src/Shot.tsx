@@ -4,7 +4,7 @@ import {RedExit} from './Bumper';
 import {Chart, Board} from './Markets';
 import {Flare, Logo, StudioBg} from './Open';
 import {C, INTER, OSWALD, clamp, enter, exit, fmtPrice, inExpo, outBack, outExpo, speedBlur} from './theme';
-import type {ShotItem} from './types';
+import type {ShotItem, Turn} from './types';
 
 const L3_IN = 8;
 
@@ -181,8 +181,7 @@ const AiLabel: React.FC = () => (
 );
 
 const Quote: React.FC<{item: ShotItem; f: number}> = ({item, f}) => {
-	const text = item.say.replace(/\[S\d\]\s*/g, '');
-	const lines = splitLines(text);
+	const lines = splitLines(item.text);
 	const times = timeByLength(lines, item.speech[0], item.speech[1]);
 	const photo = item.visual.type === 'photo' ? item.visual.photo : null;
 	const marks = enter(f, 0, 14, outBack);
@@ -216,42 +215,80 @@ const Quote: React.FC<{item: ShotItem; f: number}> = ({item, f}) => {
 	);
 };
 
+const currentTurn = (turns: Turn[], f: number) => {
+	const i = turns.findIndex((t) => f >= t.from && f < t.to);
+	if (i >= 0) return turns[i];
+	return f < (turns[0]?.from ?? 0) ? turns[0] : turns[turns.length - 1];
+};
+
+const sides = (turns: Turn[]) => {
+	const seen: Turn[] = [];
+	for (const t of turns) if (!seen.some((s) => s.tag === t.tag)) seen.push(t);
+	return seen.slice(0, 2);
+};
+
+const clip = (s: string, n = 230) => (s.length > n ? s.slice(0, n - 3) + '…' : s);
+
+const roleTag = (t: Turn) => (t.guest ? 'Guest' : t.role === 'coanchor' ? 'Co-anchor' : 'Anchor');
+
+/** Host and guest, split screen. The guest side carries the photo (if the shot has
+ * one), a name plate and the AI-voice label; the speaking side is lit. */
 const Interview: React.FC<{item: ShotItem; f: number}> = ({item, f}) => {
-	const turns = item.say
-		.split(/(\[S\d\])/)
-		.reduce<{sp: string; text: string}[]>((acc, part) => {
-			const m = part.match(/^\[(S\d)\]$/);
-			if (m) acc.push({sp: m[1], text: ''});
-			else if (part.trim()) {
-				if (!acc.length) acc.push({sp: 'S1', text: ''});
-				acc[acc.length - 1].text += part.trim() + ' ';
-			}
-			return acc;
-		}, []);
-	const times = timeByLength(turns.map((t) => t.text), item.speech[0], item.speech[1]);
-	const speakers = Array.from(new Set(turns.map((t) => t.sp))).slice(0, 2);
-	const names = (item.quote_of || '').split(/\s*(?:&|\band\b|\/|;)\s*/);
-	const cur = Math.max(0, times.findIndex(([a, b]) => f >= a && f < b));
-	const curTurn = turns[cur] || turns[turns.length - 1];
+	const cur = currentTurn(item.turns, f);
+	const photo = item.visual.type === 'photo' ? item.visual.photo : null;
 	return (
 		<AbsoluteFill>
 			<StudioBg frame={f + item.from} />
-			<div style={{position: 'absolute', left: 80, right: 80, top: 150, display: 'flex', gap: 40}}>
-				{speakers.map((sp, i) => {
-					const on = curTurn && curTurn.sp === sp;
+			<div style={{position: 'absolute', left: 70, right: 70, top: 140, bottom: 110, display: 'flex', gap: 34}}>
+				{sides(item.turns).map((sd, i) => {
+					const on = cur && cur.tag === sd.tag;
 					const p = enter(f, i * 6, 16);
-					const text = on ? curTurn.text : turns.filter((t) => t.sp === sp).slice(-1)[0]?.text || '';
+					const mine = item.turns.filter((t) => t.tag === sd.tag);
+					const text = on ? cur.text : mine.filter((t) => t.from <= f).slice(-1)[0]?.text || mine[0]?.text || '';
+					const showPhoto = sd.guest && photo;
 					return (
-						<div key={sp} style={{flex: 1, height: 620, background: 'rgba(18,26,48,.9)', border: `4px solid ${on ? C.red : C.line}`, padding: 40, position: 'relative', opacity: p, transform: `translateY(${(1 - p) * 60}px)`, boxShadow: on ? '0 0 60px rgba(215,38,61,.35)' : undefined}}>
-							<div style={{fontFamily: OSWALD, fontSize: 40, letterSpacing: 3, color: on ? C.white : C.muted, textTransform: 'uppercase'}}>{names[i] || `Speaker ${i + 1}`}</div>
-							<div style={{fontFamily: INTER, fontSize: 40, lineHeight: 1.3, marginTop: 26, color: on ? C.white : '#7d869c'}}>{text.length > 220 ? text.slice(0, 217) + '…' : text}</div>
-							{on && <div style={{position: 'absolute', right: 30, top: 34, width: 18, height: 18, borderRadius: 9, background: C.red, opacity: Math.floor(f / 8) % 2 ? 1 : 0.4}} />}
+						<div key={sd.tag} style={{flex: 1, position: 'relative', background: 'rgba(18,26,48,.92)', border: `4px solid ${on ? (sd.guest ? C.gold : C.red) : C.line}`, overflow: 'hidden', opacity: p, transform: `translateY(${(1 - p) * 60}px)`, boxShadow: on ? '0 0 60px rgba(215,38,61,.3)' : undefined}}>
+							{showPhoto && <Img src={staticFile(photo.src)} style={{position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: on ? 0.55 : 0.3, transform: `scale(${1.05 + 0.05 * Math.min(1, f / item.frames)})`}} />}
+							{showPhoto && <div style={{position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, rgba(11,16,32,.2), rgba(11,16,32,.95) 70%)'}} />}
+							<div style={{position: 'absolute', left: 40, right: 40, bottom: 40}}>
+								<div style={{fontFamily: INTER, fontSize: 38, lineHeight: 1.3, color: on ? C.white : '#7d869c', marginBottom: 26}}>{clip(text)}</div>
+								<div style={{display: 'inline-flex', alignItems: 'stretch'}}>
+									<div style={{background: sd.guest ? C.gold : C.red, color: sd.guest ? '#1a1000' : '#fff', fontFamily: OSWALD, fontWeight: 700, fontSize: 24, letterSpacing: 3, padding: '8px 14px', textTransform: 'uppercase'}}>{roleTag(sd)}</div>
+									{sd.name.toLowerCase() !== roleTag(sd).toLowerCase() && <div style={{background: 'rgba(245,247,250,.96)', color: C.navy, fontFamily: OSWALD, fontWeight: 700, fontSize: 34, padding: '4px 18px', textTransform: 'uppercase'}}>{sd.name}</div>}
+								</div>
+							</div>
+							{on && <div style={{position: 'absolute', right: 28, top: 28, width: 18, height: 18, borderRadius: 9, background: C.red, opacity: Math.floor(f / 8) % 2 ? 1 : 0.4}} />}
+							{sd.guest && <div style={{position: 'absolute', left: 30, top: 26, fontFamily: INTER, fontSize: 22, fontWeight: 600, color: '#fff', background: 'rgba(0,0,0,.6)', border: `2px solid ${C.gold}`, padding: '4px 12px'}}>Quote read by AI voice</div>}
 						</div>
 					);
 				})}
 			</div>
-			<AiLabel />
 		</AbsoluteFill>
+	);
+};
+
+/** Two hosts talking over the shot's own visual: two name plates where the lower third
+ * would be, the speaking one lit and showing a caption of the current turn. */
+const DualPlates: React.FC<{item: ShotItem; f: number}> = ({item, f}) => {
+	const cur = currentTurn(item.turns, f);
+	const out = exit(f, item.frames - 4, 10);
+	if (f < L3_IN) return null;
+	return (
+		<div style={{position: 'absolute', left: 60, right: 60, bottom: 96, display: 'flex', alignItems: 'flex-end', gap: 20, transform: `translateX(${(1 - out) * -1900}px)`}}>
+			{sides(item.turns).map((sd, i) => {
+				const on = cur && cur.tag === sd.tag;
+				const p = enter(f, L3_IN + i * 5, 12);
+				return (
+					<div key={sd.tag} style={{flex: on ? 2.4 : 1, minWidth: 0, clipPath: `inset(0 ${(1 - p) * 100}% 0 0)`, background: on ? 'rgba(245,247,250,.97)' : 'rgba(18,26,48,.9)', borderLeft: `10px solid ${on ? C.red : C.line}`, padding: '12px 24px', boxShadow: '0 20px 40px rgba(0,0,0,.35)'}}>
+						<div style={{fontFamily: OSWALD, fontWeight: 700, fontSize: 40, textTransform: 'uppercase', color: on ? C.navy : C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>
+							{sd.name}
+							{sd.name.toLowerCase() !== roleTag(sd).toLowerCase() && <span style={{fontSize: 22, letterSpacing: 3, marginLeft: 14, color: on ? C.red : C.muted}}>{roleTag(sd).toUpperCase()}</span>}
+						</div>
+						{on && <div style={{fontFamily: INTER, fontSize: 26, color: '#2a3350', marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{cur.text}</div>}
+					</div>
+				);
+			})}
+		</div>
 	);
 };
 
@@ -288,7 +325,7 @@ export const LowerThird: React.FC<{tag: string; title: string; sub: string; f: n
 					{featured ? `Featured · ${tag}` : tag}
 				</div>
 			</div>
-			<div style={{position: 'relative', maxWidth: 1500, clipPath: `inset(0 ${(1 - barIn) * 100}% 0 0)`}}>
+			<div style={{position: 'relative', maxWidth: 1500, minWidth: 900, width: 'fit-content', clipPath: `inset(0 ${(1 - barIn) * 100}% 0 0)`}}>
 				<div style={{background: 'rgba(245,247,250,.97)', padding: '14px 28px 16px', borderLeft: `10px solid ${featured ? C.gold : C.red}`, boxShadow: '0 20px 40px rgba(0,0,0,.35)'}}>
 					<div style={{overflow: 'hidden'}}>
 						<div style={{fontFamily: OSWALD, fontWeight: 700, fontSize: 52, lineHeight: 1.1, textTransform: 'uppercase', color: C.navy, transform: `translateY(${(1 - tIn) * 100}%)`}}>{title}</div>
@@ -355,8 +392,9 @@ export const Shot: React.FC<{item: ShotItem; dateLine: string; featureTitle: str
 	const f = useCurrentFrame();
 	const v = item.visual;
 	if (item.last) return <Outro item={item} f={f} dateLine={dateLine} />;
-	const interview = !!item.quote_of && /\[S\d\]/.test(item.say);
-	const quote = !!item.quote_of;
+	const dialogue = item.turns.length > 0;
+	const interview = dialogue && item.turns.some((t) => t.guest);
+	const quote = !dialogue && !!item.quote_of;
 	let body: React.ReactNode;
 	let studio = true;
 	if (interview) body = <Interview item={item} f={f} />;
@@ -370,7 +408,7 @@ export const Shot: React.FC<{item: ShotItem; dateLine: string; featureTitle: str
 	else if (v.type === 'listing') body = <Listing v={v} f={f} />;
 	else if (v.type === 'card') body = <Card heading={v.heading} bullets={v.bullets} kicker={item.seg_title} f={f} />;
 	else body = <TitleCard title={item.seg_title} dateLine={dateLine} f={f} />;
-	const showL3 = v.type !== 'title' && !quote && (item.lower_third.title || item.lower_third.sub);
+	const showL3 = v.type !== 'title' && !quote && !dialogue && (item.lower_third.title || item.lower_third.sub);
 	// a quick light sweep on every cut, so cuts read as produced transitions
 	const sweep = interpolate(f, [0, 9], [-600, 2400], {...clamp, easing: inExpo});
 	return (
@@ -378,7 +416,8 @@ export const Shot: React.FC<{item: ShotItem; dateLine: string; featureTitle: str
 			{studio && !quote && <StudioBg frame={f + item.from} tint={item.featured ? '#3a1730' : C.navy3} />}
 			{body}
 			{showL3 && <LowerThird tag={item.seg_title} title={item.lower_third.title} sub={item.lower_third.sub} f={f} dur={item.frames} featured={item.featured} />}
-			{item.credit && v.type === 'photo' && !quote && <Credit text={item.credit} f={f} />}
+			{dialogue && !interview && <DualPlates item={item} f={f} />}
+			{item.credit && v.type === 'photo' && !quote && !interview && <Credit text={item.credit} f={f} />}
 			{item.featured && <FeaturedStrap title={featureTitle} f={f} />}
 			{f < 10 && item.shot_index > 0 && <div style={{position: 'absolute', top: -100, left: sweep, width: 200, height: 1400, transform: 'rotate(18deg)', background: 'linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.35), rgba(255,255,255,0))'}} />}
 			{item.shot_index === 0 && <RedExit frame={f} />}

@@ -20,8 +20,8 @@ export const Bumper: React.FC<{title: string; frames: number; featured: boolean;
 	const flashOn = featured && Math.floor(f / 5) % 2 === 0 && f < 30;
 	return (
 		<AbsoluteFill style={{overflow: 'hidden'}}>
-			{/* red leading panel */}
-			<div style={{position: 'absolute', top: -50, bottom: -50, left: interpolate(inP, [0, 1], [2400, -300]), width: 2600, background: C.red, transform: 'skewX(-14deg)'}} />
+			{/* red leading panel (gone once the navy has covered the frame) */}
+			{navyP < 0.999 && <div style={{position: 'absolute', top: -50, bottom: -50, left: interpolate(inP, [0, 1], [2400, -300]), width: 2600, background: C.red, transform: 'skewX(-14deg)'}} />}
 			{/* navy follows */}
 			<div style={{position: 'absolute', inset: 0, left: interpolate(navyP, [0, 1], [2100, 0]), overflow: 'hidden'}}>
 				<div style={{position: 'absolute', left: interpolate(navyP, [0, 1], [-2100, 0]), top: 0, width: 1920, height: 1080}}>
