@@ -18,7 +18,13 @@ import soundfile as sf
 
 from . import music
 from .visuals import FONTS, esc, page, render_html
-from .voice import SR, Voice
+from .voice import SR, synth_all
+
+
+def _read_wav(path: str) -> np.ndarray:
+    x, sr = sf.read(path, dtype="float32", always_2d=True)
+    assert sr == SR, f"{path}: expected {SR} Hz"
+    return x.mean(axis=1)
 
 Log = Callable[[str], None]
 FPS = 25  # the HY350 panel is 50 Hz; 25 fps divides it, 30/60 judder (show skill notes)
@@ -65,12 +71,9 @@ def _clip(bg: Path, ov: Path, frames: int, ken_burns: bool, out: Path, zoom_in: 
 def render(script: dict, jobs: list[dict], ctx: dict, cfg, workdir: Path, out_mp4: Path,
            log: Log) -> dict:
     workdir.mkdir(parents=True, exist_ok=True)
-    voice = Voice(cfg, log)
-
-    # ---- voice per shot
-    log(f"voice: synthesising {len(jobs)} shots with {voice.order[0]}")
+    voice_man = synth_all(cfg, [(j["id"], j["say"]) for j in jobs], workdir.parent / "voice", log)
     for j in jobs:
-        speech = voice.say(j["say"])
+        speech = _read_wav(voice_man[j["id"]]["path"])
         lead = SEG_LEAD_S if j["shot_index"] == 0 else 0.15
         dur = lead + len(speech) / SR + SHOT_TAIL_S
         if j is jobs[-1]:
@@ -80,7 +83,9 @@ def render(script: dict, jobs: list[dict], ctx: dict, cfg, workdir: Path, out_mp
         s = int(lead * SR)
         audio[s:s + len(speech)] = speech[: len(audio) - s]
         j.update(frames=frames, audio=audio, speech_s=len(speech) / SR)
-    log(f"voice: backends used {voice.used}")
+    used: dict[str, int] = {}
+    for m in voice_man.values():
+        used[m["backend"]] = used.get(m["backend"], 0) + 1
 
     # ---- intro card
     intro_bg = workdir / "intro_bg.png"
@@ -145,7 +150,7 @@ def render(script: dict, jobs: list[dict], ctx: dict, cfg, workdir: Path, out_mp
     return {
         "duration_s": float(info["format"]["duration"]),
         "streams": [s["codec_type"] + ":" + s["codec_name"] for s in info["streams"]],
-        "voice_backends": voice.used,
+        "voice_backends": used,
         "speech_s": round(sum(j["speech_s"] for j in jobs), 1),
         "shots": len(jobs),
         "audio_rms": float(np.sqrt(np.mean(mix ** 2))),

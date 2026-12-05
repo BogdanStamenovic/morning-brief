@@ -57,7 +57,9 @@ MARKETS: list[tuple[str, str]] = [
 ]
 
 DEFAULTS: dict = {
-    "voice_backend": "kokoro",  # kokoro | cvoice | espeak
+    "voice_backend": "kokoro",  # anchor | kokoro | cvoice | espeak
+    "anchor_engine": "dia",
+    "anchor_voice": "anchor",
     "kokoro_voice": "af_heart",
     "kokoro_speed": 1.0,
     "cvoice_profile": "bogdan-stamenovic",
