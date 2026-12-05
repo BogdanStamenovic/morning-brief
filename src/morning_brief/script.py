@@ -37,8 +37,10 @@ HARD RULES
 - Every shot in segments feature, serbia, world, economy, tech must list `sources`:
   news ids (like "n12") or exact URLs from the feature file. Other segments may cite
   agent names, "track", or market symbols.
-- Plain spoken English, short sentences, numbers written the way they should be read
-  ("about 22 percent", "forty-three thousand dollars"). No markdown, no emoji, no URLs
+- Plain spoken English, short sentences. NO DIGITS in `say`: write every number as words
+  ("about twenty-two percent", "forty-three thousand dollars", "two hundred fifty-six
+  bit", "December third", "twenty twenty-seven"). Spell tricky names phonetically only
+  if needed. No markdown, no emoji, no URLs
   in `say`. Serbian names keep their diacritics (Čačak).
 - Total spoken length 900 to 1250 words (about 6 to 8 minutes). Each shot's `say` is
   1 to 3 sentences (10 to 60 words).
@@ -182,6 +184,9 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
             if "http" in say or "*" in say:
                 errs.append(f"{where}: say contains a URL or markdown")
             words += len(plain(say).split())
+            if re.search(r"\d", plain(say)):
+                # Dia misreads digits ("256-bit" came out "256-spec" on 2026-12-05).
+                errs.append(f"{where}: digits in say; write numbers as words")
             for bad in bad_parentheticals(say):
                 errs.append(f"{where}: forbidden parenthetical ({bad})")
             n_nonverbal += len(nonverbals_in(say))

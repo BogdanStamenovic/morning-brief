@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-SR = 24000
+SR = 48000  # pipeline rate: keeps 44.1 kHz voices (Dia) intact; final AAC is 48 kHz
 BPM = 96
 BEAT = 60 / BPM
 
