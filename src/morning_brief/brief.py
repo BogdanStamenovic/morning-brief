@@ -89,6 +89,8 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
     feature_path = cfg.features_dir / f"{date}.json"
     feature = json.loads(feature_path.read_text()) if feature_path.exists() else None
     log(f"feature: {'curated file ' + str(feature_path) if feature else 'none; writer picks the lead'}")
+    if feature and feature.get("probes"):
+        feature = run_probes(feature, log)
 
     t = time.time()
     img_dir = out / "img"
@@ -170,6 +172,36 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
                                   "switch it on and run `morning-brief play` to watch."], log)
     report["total_s"] = round(time.time() - t_start, 1)
     return report
+
+
+def run_probes(feature: dict, log: Log) -> dict:
+    """Live checks named in the feature file ("is the site still down?"). Each becomes a
+    timestamped fact sourced to the probed URL, so the brief says what WE saw and when."""
+    import re
+    import urllib.error
+    import urllib.request
+
+    from .config import USER_AGENT
+
+    feature = dict(feature)
+    now = datetime.now(TZ).strftime("%H:%M")
+    for pr in feature.get("probes", []):
+        url, label = pr["url"], pr.get("label", pr["url"])
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                code, body = r.status, r.read(20000).decode("utf-8", "ignore")
+        except urllib.error.HTTPError as e:
+            code, body = e.code, e.read(20000).decode("utf-8", "ignore")
+        except Exception as e:  # noqa: BLE001
+            code, body = None, str(e)
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()[:160]
+        state = f"HTTP {code}" if code else "no answer"
+        fact = (f"Our own check at {now} this morning: {label} returned {state}"
+                + (f", page text: \"{text}\"" if text and code else "") + ".")
+        feature.setdefault(pr.get("into", "facts"), []).append({"text": fact, "source": url})
+        log(f"probe: {label} -> {state}")
+    return feature
 
 
 def _listing_images(facts: dict, img_dir: Path, log: Log) -> dict[str, str]:
