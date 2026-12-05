@@ -101,7 +101,22 @@ def html_page(script: dict, news_by_id: dict, video_name: str, title: str) -> st
 
 def _show(args: list[str]) -> subprocess.CompletedProcess:
     exe = shutil.which("show") or str(Path.home() / ".local/bin/show")
-    return subprocess.run([exe, *args], capture_output=True, text=True, timeout=180)
+    cmd = [exe, *args]
+    # `show video` leaves a runner behind that serves the file to the projector. Started from a
+    # systemd unit (a wake task, a systemd-run job), that runner sits in the unit's cgroup and is
+    # killed when the unit ends: on 2026-12-05 auto-play reached the wall and stopped at 0:00.
+    # Its own scope lets it outlive whoever asked.
+    if args[:1] == ["video"] and shutil.which("systemd-run"):
+        import os
+
+        env = {**os.environ}
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        r = subprocess.run(["systemd-run", "--user", "--scope", "--collect", "-q", *cmd],
+                           capture_output=True, text=True, timeout=180, env=env)
+        if r.returncode == 0 or not r.stderr.startswith("Failed to"):
+            return r
+        # systemd-run itself failed (no user bus): play anyway, without the scope.
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
 
 
 def was_played(day: Path) -> bool:
