@@ -60,6 +60,9 @@ def _build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--if-missing", action="store_true", help="do nothing if mb-run already exists")
     sc.add_argument("--dry-run", action="store_true")
 
+    sv = sub.add_parser("serve", help="read-only localhost HTTP server for the briefs (Range-capable)")
+    sv.add_argument("--port", type=int, default=4470)
+
     sub.add_parser("status", help="latest brief, its checks, and where things live")
     sub.add_parser("doctor", help="check every dependency the pipeline needs")
     return p
@@ -190,6 +193,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.cmd == "schedule":
             return _schedule(args, log)
+        if args.cmd == "serve":
+            from .serve import serve
+
+            log(f"serving {cfg.out_root} on 127.0.0.1:{args.port}")
+            serve(cfg.out_root, args.port)
+            return 0
         if args.cmd == "doctor":
             return _doctor(cfg, log)
     except (RuntimeError, subprocess.SubprocessError, OSError) as e:
