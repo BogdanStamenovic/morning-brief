@@ -109,3 +109,16 @@ def test_speech_helpers():
     shot = {"say": t, "cast": {"S1": "anchor", "S2": "guest_male"},
             "cast_names": {"S1": "Anchor", "S2": "Matthew Prince"}}
     assert speech.readable(shot) == "Anchor: Wow. Bad. / Matthew Prince: Do not ignore this."
+
+
+def test_quote_photo_must_be_captioned_person():
+    feat = dict(FEATURE, images=[{"url": "u", "caption": "Matthew Prince, Cloudflare CEO"},
+                                 {"url": "v", "caption": "Chrome logo"}])
+    base = dict(say="Do not ignore this.", speaker="guest_male", quote_of="Matthew Prince, CEO")
+    ok = _set_shot(_script(), visual={"type": "feature_image", "index": 0}, **base)
+    assert not any("captioned" in e or "news photo" in e
+                   for e in script.validate(ok, _facts(), feat, set(), {"n1"}))
+    wrong = _set_shot(_script(), visual={"type": "feature_image", "index": 1}, **base)
+    assert any("not captioned" in e for e in script.validate(wrong, _facts(), feat, set(), {"n1"}))
+    news = _set_shot(_script(), visual={"type": "photo", "news_id": "n1"}, **base)
+    assert any("news photo" in e for e in script.validate(news, _facts(), feat, set(), {"n1"}))

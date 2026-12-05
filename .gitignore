@@ -8,3 +8,4 @@ build/
 *.egg-info/
 out/
 motion/node_modules
+.claude/

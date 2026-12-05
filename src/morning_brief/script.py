@@ -96,6 +96,8 @@ VOICES AND PERFORMANCE (the voice engine is Nari Dia: make it sound like real TV
   "And the NSA's own guidance flags these curves... wow. (clears throat) That is bad."
   Any other text in parentheses is forbidden (it would be read aloud).
 - Reactions and banter are personality, not facts: never let them add or change a fact.
+- A quote or interview shot may show a photo ONLY if it is a feature_image whose
+  caption names that person; otherwise use a card. Never put a news photo next to a quote.
 - Pick the guest voice that matches the person. Use 2 to 5 quote moments where real
   quotes exist; the anchor sets each one up.
 
@@ -206,6 +208,7 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
             elif t == "agents" and not v.get("rows"):
                 errs.append(f"{where}: agents board without rows")
             errs.extend(_check_voices(sh, say, where, corpus))
+            errs.extend(_check_quote_photo(sh, where, feature))
             if s.get("id") in NEWS_SEGMENTS:
                 srcs = sh.get("sources") or []
                 if not srcs:
@@ -220,6 +223,27 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
     if not script.get("ticker"):
         errs.append("missing ticker")
     return errs
+
+
+def _check_quote_photo(sh: dict, where: str, feature: dict | None) -> list[str]:
+    """A face shown next to a quote must be that person. News photos have no known
+    subject (an interview test once put Jensen Huang's photo under Matthew Prince's
+    name), so a quote shot may only use a feature image whose caption names them."""
+    is_quote = bool(sh.get("quote_of")) or any(
+        r in GUESTS for r in (sh.get("cast") or {}).values())
+    v = sh.get("visual") or {}
+    if not is_quote or v.get("type") not in ("photo", "feature_image"):
+        return []
+    if v["type"] == "photo":
+        return [f"{where}: quote shot may not use a news photo (subject unknown); use a "
+                "feature_image captioned with this person, or a card"]
+    imgs = (feature or {}).get("images", [])
+    idx = v.get("index")
+    cap = (imgs[idx].get("caption", "") if isinstance(idx, int) and 0 <= idx < len(imgs) else "")
+    surname = (sh.get("quote_of") or "").split(",")[0].strip().split(" ")[-1].lower()
+    if not surname or surname not in cap.lower():
+        return [f"{where}: feature_image {idx} is not captioned as {sh.get('quote_of')!r}"]
+    return []
 
 
 def _check_voices(sh: dict, say: str, where: str, corpus: str) -> list[str]:
