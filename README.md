@@ -20,6 +20,72 @@ gather ──► script ──► assets ──► frames ──► render ─�
 | render | Kokoro TTS per shot. Each clip's length is set from its own audio, so voice and picture can't drift. Ken Burns on photos, ffmpeg concat, a synthesized music bed ducked under the voice, an intro sting and stingers, a scrolling ticker. Output is H.264/AAC MP4 at 25 fps. | |
 | deliver | Posts the text version to the agent's Discord channel (every news line links its source), writes `index.html`, and runs `show video` on the projector, retrying until a deadline. | |
 
+### The animated renderer (`renderer: "motion"`, the default)
+
+The render stage normally runs the Remotion project in `motion/` (React rendered to
+MP4 by headless Chrome) instead of the static frames + ffmpeg path. `motion.py` writes
+`DAY/motion/plan.json`, which lays the whole show out in frames, and a public dir of
+the photos, fonts, sounds and per-shot voice it refers to. Then it runs
+`npx remotion render`. If anything in that path fails (Node or Remotion missing, a
+render error, a timeout), `brief.py` logs it and falls back to the ffmpeg renderer, so
+an animation bug costs the look, never the brief.
+
+| Piece | What it does |
+|---|---|
+| Open | About 9 s: light sweeps and streaks, a rotating wireframe globe with pulsing city dots (Belgrade in red), a 3D-extruded MORNING BRIEF logo that slams in on the open theme's `slam_s` mark with a flash, a lens flare and a camera shake, then the date, a LIVE bug, and a red whip wipe into the show. |
+| Bumpers | 2 s per segment: a skewed red panel wipes over the previous shot, the segment title lands with tracking compression between two rule lines, and the next shot wipes the red away. Each has a sting and a whoosh. The feature segment gets a gold flashing FEATURED REPORT plate and the `breaking_alert` sound. |
+| Lower thirds | The tag slides in, the white bar wipes open, the title rises out of a mask, a sheen passes; on exit it whips off left with a speed blur. A whoosh on each entry. Feature shots get a gold tag and a permanent FEATURED strap top right. |
+| Chrome | A permanent bug (MORNING BRIEF with a periodic sheen, the date, a live-ticking Belgrade clock with a blinking dot) and a crawl ticker with the script's ticker items. |
+| Photos | Ken Burns with parallax: a pre-blurred, darkened copy fills the frame and drifts one way, the sharp photo drifts the other. Credit tag. |
+| Charts | Drawn natively in SVG from `facts.json` series: the line draws on with a glowing pen, the area fills under it, the value counts along, colour by month direction, and the change badge lands at the end. |
+| Market board | Rows slide in staggered, each with a sparkline that draws on, values and changes counting up. |
+| Cards, agents, listing | Staggered reveals; the listing price counts up and the stock badge pops in. |
+| Quotes | A shot with `quote_of` becomes a pull-quote card: big quote mark, the text revealed line by line in step with the voice, the photo if the shot has one, the attribution, and an always-visible "Quote read by AI voice" label. With `[S1]`/`[S2]` tags in the text it becomes a two-box interview split screen whose active box follows the turns. |
+| Outro | The close shot's title gives way to a logo slam on the outro theme's hit, then a fade to black. |
+
+**Sync.** Each shot's length is computed from its own voice line exactly as in the
+ffmpeg path (lead 0.15 s, 0.7 s on a segment's first shot, 0.35 s tail, the outro on
+the last shot), and its audio is written padded to exactly that many frames, starting at
+the shot's first frame. Bumpers and the open sit between shots and carry no voice, so
+they cannot shift it. Line-by-line quote reveals spread the lines over the speech window
+in proportion to their length: close, not word-accurate.
+
+**Sound.** The mix happens in Remotion: per-shot voice, the bed looped under everything
+with a per-frame volume curve that ducks it under every speech window (0.30 in gaps,
+0.08 under speech), the open theme, stings, whooshes, a hit on chart and board reveals,
+and the outro theme timed so it ends with the video. The kit comes from
+`~/.local/share/morning-brief/sound/manifest.json` (config `sound_dir`). Until that
+exists, or for any sound it lacks, a placeholder kit made from `music.py`'s procedural
+sounds is used, written once with the same manifest schema to
+`/mnt/offload/morning-brief/sound-placeholder/`:
+
+```json
+{"schema": 1, "sounds": {
+  "open_theme": {"file": "open_theme.wav", "marks": {"slam_s": 3.6}},
+  "bed_loop":   {"file": "bed_loop.wav",   "marks": {"loop_start_s": 0, "loop_end_s": 20.0}},
+  "segment_sting_1": {"file": "segment_sting_1.wav"}, "whoosh_1": {"file": "whoosh_1.wav"},
+  "hit_1": {}, "riser_1": {}, "ticker_tick": {}, "breaking_alert": {},
+  "outro_theme": {"file": "outro_theme.wav", "marks": {"hit_s": 2.2}}}}
+```
+
+The reader is tolerant: a list of entries, marks as `*_s` keys on the entry, or wavs
+the manifest does not list all work.
+
+**Config keys** (all optional): `renderer` (`motion` or `ffmpeg`), `motion_concurrency`
+(default 8), `motion_clock_start` (`HH:MM` shown on the clock at the start; default the
+render time on the brief's own day, else 08:30), `motion_browser` (a Chrome binary
+instead of Remotion's headless shell), `motion_timeout_s` (2700), `motion_tmp`
+(Remotion's temp dir; default `/mnt/offload/morning-brief/tmp`, because `/tmp` is RAM),
+`motion_keep_public` (keep the public dir after a render).
+
+**Working on the look:** `cd motion && npx remotion studio src/index.ts`, then load a
+day's `plan.json` as props (render with `motion_keep_public` so its public dir is still
+there, and pass `--public-dir`).
+
+**Remotion licence:** Remotion is free for individuals and small companies; this is a
+personal, non-commercial tool, which is covered. A company of more than three people
+would need a Remotion company licence.
+
 Each stage writes into the day's directory and is reused on a rerun, so a failed run
 resumes where it broke (`--fresh` redoes everything).
 

@@ -1,0 +1,22 @@
+{
+  "name": "morning-brief-motion",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Remotion broadcast package for morning-brief",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Brief"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/renderer": "4.0.548",
+    "@remotion/bundler": "4.0.548",
+    "remotion": "4.0.548",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import deliver, frames, gather, render, script, visuals
+from . import deliver, frames, gather, motion, render, script, visuals
 from .config import Settings
 
 Log = Callable[[str], None]
@@ -120,14 +120,25 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
         "bug_date": datetime.strptime(date, "%Y-%m-%d").strftime("%a %d %b").upper(),
     }
 
-    t = time.time()
-    jobs = frames.build_frames(scr, ctx, out / "frames", log)
-    timings["frames"] = time.time() - t
-
-    t = time.time()
     mp4 = out / f"morning-brief-{date}.mp4"
-    stats = render.render(scr, jobs, ctx, cfg, out / "work", mp4, log)
-    timings["render"] = time.time() - t
+    stats = None
+    if cfg.values.get("renderer", "motion") == "motion":
+        # The animated Remotion renderer; any failure degrades to the ffmpeg renderer.
+        t = time.time()
+        try:
+            stats = motion.render(scr, ctx, cfg, out, mp4, log, date)
+        except Exception as e:  # noqa: BLE001
+            log(f"motion: failed, falling back to the ffmpeg renderer: {str(e)[-800:]}")
+        timings["render_motion"] = time.time() - t
+    if stats is None:
+        t = time.time()
+        jobs = frames.build_frames(scr, ctx, out / "frames", log)
+        timings["frames"] = time.time() - t
+
+        t = time.time()
+        stats = render.render(scr, jobs, ctx, cfg, out / "work", mp4, log)
+        stats.setdefault("renderer", "ffmpeg")
+        timings["render"] = time.time() - t
 
     title = f"Morning Brief · {ctx['date_line']}"
     (out / "index.html").write_text(deliver.html_page(scr, news_by_id, mp4.name, title))

@@ -73,6 +73,7 @@ DEFAULTS: dict = {
     "repos_root": str(HOME / "data"),
     "out_root_preferred": "/mnt/offload/morning-brief",
     "play_deadline": "08:58",
+    "renderer": "motion",  # motion (Remotion, animated) | ffmpeg (static frames); motion falls back to ffmpeg
 }
 
 
