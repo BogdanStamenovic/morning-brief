@@ -17,7 +17,6 @@ import numpy as np
 import soundfile as sf
 
 from . import music
-
 from .visuals import FONTS, esc, page, render_html
 from .voice import SR, Voice
 
@@ -44,6 +43,10 @@ def probe(path: Path) -> dict:
 
 
 def _clip(bg: Path, ov: Path, frames: int, ken_burns: bool, out: Path, zoom_in: bool) -> None:
+    # Write-then-rename: a finished clip is reused on a rerun, a half-written one never is.
+    if out.exists() and out.stat().st_size > 0:
+        return
+    final, out = out, out.with_suffix(".part.mp4")
     d = frames
     if ken_burns:
         # Upscale first: zoompan on a 1080p source jitters by whole pixels.
@@ -52,10 +55,11 @@ def _clip(bg: Path, ov: Path, frames: int, ken_burns: bool, out: Path, zoom_in: 
               f":d={d}:s=1920x1080:fps={FPS}[b];")
     else:
         vf = f"[0:v]scale=1920:1080,fps={FPS},trim=end_frame={d}[b];"
-    vf += f"[b][1:v]overlay=0:0,fade=in:0:6,format=yuv420p[v]"
+    vf += "[b][1:v]overlay=0:0,fade=in:0:6,format=yuv420p[v]"
     ff(["-loop", "1", "-framerate", str(FPS), "-i", str(bg), "-loop", "1", "-framerate", str(FPS),
         "-i", str(ov), "-filter_complex", vf, "-map", "[v]", "-frames:v", str(d),
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-r", str(FPS), str(out)])
+    out.rename(final)
 
 
 def render(script: dict, jobs: list[dict], ctx: dict, cfg, workdir: Path, out_mp4: Path,
@@ -130,7 +134,7 @@ def render(script: dict, jobs: list[dict], ctx: dict, cfg, workdir: Path, out_mp
     ticker.write_text(("     •     ".join(items) + "     •     ") * 3)
     label = workdir.parent / "frames" / "ticker_label.png"
     font = FONTS / "Inter.ttf"
-    vf = (f"[0:v]drawtext=fontfile='{font}':textfile='{ticker}':fontsize=34:fontcolor=white:"
+    vf = (f"[0:v]drawtext=fontfile='{font}':textfile='{ticker}':expansion=none:fontsize=34:fontcolor=white:"
           f"y=h-64+12:x='w-mod(t*130\\,w+tw)'[t];[t][2:v]overlay=0:H-64[v]")
     ff(["-i", str(silent), "-i", str(wav), "-i", str(label), "-filter_complex", vf,
         "-map", "[v]", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",

@@ -41,7 +41,8 @@ def _env(n: int, a: float, r: float) -> np.ndarray:
 def bed(seconds: float, seed: int = 7) -> np.ndarray:
     rng = np.random.default_rng(seed)
     n = int(seconds * SR)
-    out = np.zeros(n + SR * 4)
+    # Notes ring past their bar (pad tails, the last chord): pad by two chords' worth.
+    out = np.zeros(n + int(4 * 4 * BEAT * SR) + SR * 2)
     bar = 4 * BEAT
     t0, ci = 0.0, 0
     while t0 < seconds:

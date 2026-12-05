@@ -13,7 +13,7 @@ import re
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from PIL import Image
@@ -24,7 +24,7 @@ Log = Callable[[str], None]
 W, H = 1920, 1080
 MIN_WIDTH = 600
 
-_OG = [re.compile(p, re.I) for p in (
+_OG = [re.compile(p, re.IGNORECASE) for p in (
     r'<meta[^>]+property=["\']og:image(?::url)?["\'][^>]+content=["\']([^"\']+)',
     r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image(?::url)?["\']',
     r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)',
@@ -114,7 +114,7 @@ def make_charts(quotes: list[dict], outdir: Path, log: Log) -> dict[str, str]:
     for q in quotes:
         if len(q["series"]) < 3:
             continue
-        xs = [datetime.fromtimestamp(t, timezone.utc) for t, _ in q["series"]]
+        xs = [datetime.fromtimestamp(t, UTC) for t, _ in q["series"]]
         ys = [c for _, c in q["series"]]
         color = UP if ys[-1] >= ys[0] else DOWN
         fig = plt.figure(figsize=(W / 100, H / 100), dpi=100, facecolor=BG)

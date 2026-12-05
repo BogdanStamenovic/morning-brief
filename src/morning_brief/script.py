@@ -96,7 +96,7 @@ def compact_facts(facts: dict, feature: dict | None, has_image: set[str]) -> str
         posts = a["posts"]
         # Final reports carry the achievements; keep them whole, trim the chatter.
         key = [p for p in posts if re.search(r"final report|done|shipped|pushed|result",
-                                              p["text"], re.I)]
+                                              p["text"], re.IGNORECASE)]
         rest = [p for p in posts if p not in key]
         chosen = (key[-4:] + rest[-4:])
         chosen.sort(key=lambda p: p["at"])

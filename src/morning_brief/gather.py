@@ -15,7 +15,7 @@ import subprocess
 import time
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
 from pathlib import Path
@@ -37,7 +37,7 @@ def http_get(url: str, headers: dict[str, str] | None = None, timeout: float = 2
 
 
 def strip_html(s: str) -> str:
-    s = re.sub(r"<(script|style).*?</\1>", " ", s or "", flags=re.S)
+    s = re.sub(r"<(script|style).*?</\1>", " ", s or "", flags=re.DOTALL)
     return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", s))).strip()
 
 
@@ -106,7 +106,7 @@ def gather_agents(cfg: Settings, since: float, log: Log) -> dict:
 
 def gather_git(cfg: Settings, since: float, log: Log) -> list[dict]:
     root = Path(cfg["repos_root"])
-    iso = datetime.fromtimestamp(since, timezone.utc).isoformat()
+    iso = datetime.fromtimestamp(since, UTC).isoformat()
     res = []
     for d in sorted(root.iterdir()):
         if not (d / ".git").exists():
@@ -193,7 +193,7 @@ def gather_news(since: float, log: Log, per_feed: int = 12) -> dict:
                     "title": strip_html(e.get("title", "")),
                     "summary": strip_html(e.get("summary", ""))[:500],
                     "url": link,
-                    "published": datetime.fromtimestamp(ts, timezone.utc).isoformat()[:16]
+                    "published": datetime.fromtimestamp(ts, UTC).isoformat()[:16]
                     if ts else None,
                     "feed_image": img,
                 })
@@ -225,7 +225,7 @@ def gather_markets(log: Log) -> dict:
             # 2026-12-05), so the reference date is recorded and must be quoted.
             last = pts[-1][1]
             prev = pts[-2][1] if len(pts) >= 2 else None
-            prev_date = (datetime.fromtimestamp(pts[-2][0], timezone.utc).strftime("%Y-%m-%d")
+            prev_date = (datetime.fromtimestamp(pts[-2][0], UTC).strftime("%Y-%m-%d")
                          if len(pts) >= 2 else None)
             out.append({
                 "symbol": sym, "label": label, "last": last,
@@ -234,7 +234,7 @@ def gather_markets(log: Log) -> dict:
                 "month_pct": (last - pts[0][1]) / pts[0][1] * 100 if pts else None,
                 "currency": meta.get("currency"),
                 "as_of": datetime.fromtimestamp(meta.get("regularMarketTime", 0),
-                                                timezone.utc).isoformat()[:16],
+                                                UTC).isoformat()[:16],
                 "series": [[t, c] for t, c in pts],
                 "source_url": f"https://finance.yahoo.com/quote/{urllib.request.quote(sym)}",
             })
@@ -248,8 +248,8 @@ def gather_all(cfg: Settings, since: float, log: Log) -> dict:
     now = time.time()
     agents = gather_agents(cfg, since, log)
     return {
-        "generated_at": datetime.fromtimestamp(now, timezone.utc).isoformat(),
-        "window_start": datetime.fromtimestamp(since, timezone.utc).isoformat(),
+        "generated_at": datetime.fromtimestamp(now, UTC).isoformat(),
+        "window_start": datetime.fromtimestamp(since, UTC).isoformat(),
         "agents": agents["agents"],
         "git": gather_git(cfg, since, log),
         "track": gather_track(cfg, log),
