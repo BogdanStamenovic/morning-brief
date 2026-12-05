@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import re
 
-NONVERBALS = ("laughs", "chuckles", "clears throat", "sighs", "gasps", "sniffs", "inhales",
+# Dia 1.6B's trained tags (its README: unlisted tags cause artifacts). "(chuckles)" made
+# 15 s of non-speech in 3 of 4 takes on 2026-12-05; the trained form is "(chuckle)".
+NONVERBALS = ("laughs", "chuckle", "clears throat", "sighs", "gasps", "sniffs", "inhales",
               "exhales", "groans", "coughs")
 # Host roles may speak freely; the others voice real people and only verbatim quotes.
 HOSTS = {"anchor", "coanchor"}

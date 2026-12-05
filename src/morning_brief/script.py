@@ -91,7 +91,7 @@ VOICES AND PERFORMANCE (the voice engine is Nari Dia: make it sound like real TV
   "cast_names": {{"S1": "Anchor", "S2": "Matthew Prince"}} for the transcript. Each
   turn is 1 or 2 sentences. Use 3 to 6 dialogue shots per show, spread across segments.
 - Nonverbals, sparingly (about 6 to 10 per show, never inside a quote): exactly one of
-  (laughs) (chuckles) (clears throat) (sighs) (gasps) (sniffs) (inhales) (exhales)
+  (laughs) (chuckle) (clears throat) (sighs) (gasps) (sniffs) (inhales) (exhales)
   (groans) (coughs), placed where a human host would really do it. Example:
   "And the NSA's own guidance flags these curves... wow. (clears throat) That is bad."
   Any other text in parentheses is forbidden (it would be read aloud).
