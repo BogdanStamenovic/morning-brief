@@ -63,21 +63,51 @@ dirs() {
   mkdir -p "$DATA/features" "$CONF"
 }
 
+UNIT="$HOME/.config/systemd/user/morning-brief-serve.service"
+PORT=4470
+TS_PORT=8470
+
+service() {
+  # Tailnet-only viewing of the briefs: Discord caps bot uploads at 10 MB.
+  mkdir -p "$(dirname "$UNIT")"
+  cat > "$UNIT" <<UNITEOF
+[Unit]
+Description=morning-brief: read-only localhost server for the briefs (proxied tailnet-only)
+
+[Service]
+ExecStart=$PWD/.venv/bin/morning-brief -q serve --port $PORT
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+UNITEOF
+  systemctl --user daemon-reload
+  systemctl --user enable -q morning-brief-serve.service
+  systemctl --user restart morning-brief-serve.service
+  if command -v tailscale >/dev/null; then
+    tailscale serve --bg --https=$TS_PORT http://127.0.0.1:$PORT >/dev/null 2>&1 \
+      || echo "morning-brief: tailscale serve :$TS_PORT failed (needs operator rights); local only" >&2
+  fi
+}
+
 case "${1:-}" in
   setup)
-    deps; models; dirs; motion_deps
+    deps; models; dirs; motion_deps; service
     .venv/bin/morning-brief doctor >/dev/null || echo "morning-brief: doctor reports problems; run 'morning-brief doctor'" >&2
     # Daily wake tasks; --if-missing keeps a time he already chose across reinstalls.
     .venv/bin/morning-brief schedule --if-missing || echo "morning-brief: could not schedule (is wake installed?)" >&2
     ;;
   update)
-    deps; models; dirs; motion_deps
+    deps; models; dirs; motion_deps; service
     ;;
   remove)
     # The daily wake tasks are named mb-*; cancel them so nothing fires into a removed tool.
     if command -v wake >/dev/null; then
       for id in $(wake list 2>/dev/null | awk '/mb-(run|play)/{print $1}'); do wake cancel "$id" || true; done
     fi
+    systemctl --user disable --now -q morning-brief-serve.service 2>/dev/null || true
+    rm -f "$UNIT"; systemctl --user daemon-reload
+    command -v tailscale >/dev/null && tailscale serve --https=$TS_PORT off >/dev/null 2>&1 || true
     rm -rf .venv motion/node_modules /mnt/offload/morning-brief/motion-deps "$DATA/motion-deps"
     if [ -t 0 ]; then
       read -r -p "Delete briefs, features, state and models in $DATA? [y/N] " a

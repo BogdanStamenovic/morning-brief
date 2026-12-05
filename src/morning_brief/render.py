@@ -71,7 +71,7 @@ def _clip(bg: Path, ov: Path, frames: int, ken_burns: bool, out: Path, zoom_in: 
 def render(script: dict, jobs: list[dict], ctx: dict, cfg, workdir: Path, out_mp4: Path,
            log: Log) -> dict:
     workdir.mkdir(parents=True, exist_ok=True)
-    voice_man = synth_all(cfg, [(j["id"], j["say"]) for j in jobs], workdir.parent / "voice", log)
+    voice_man = synth_all(cfg, [(j["id"], j["say"], j.get("speaker"), j.get("cast")) for j in jobs], workdir.parent / "voice", log)
     for j in jobs:
         speech = _read_wav(voice_man[j["id"]]["path"])
         lead = SEG_LEAD_S if j["shot_index"] == 0 else 0.15
