@@ -479,6 +479,25 @@ def audio_rms(path: Path) -> float:
     return 10 ** (float(m.group(1)) / 20) if m else 0.0
 
 
+TMP_NEED = 2e9  # Remotion's audio mixing and bundle need ~1 GB; keep headroom
+
+
+def pick_tmp(cfg, log: Log) -> Path:
+    """Remotion's temp dir: the configured one, else /mnt/offload's, else /tmp (RAM),
+    whichever first has TMP_NEED free. /mnt/offload is shared and filled to 0 bytes once
+    during development (2026-12-05 05:10), which killed a render mid-way."""
+    cands = [cfg.values.get("motion_tmp"), cfg.out_root.parent / "tmp", "/tmp/morning-brief-motion"]
+    for c in [Path(c) for c in cands if c]:
+        try:
+            c.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(c).free >= TMP_NEED:
+                return c
+            log(f"motion: {c} has under {TMP_NEED / 1e9:.0f} GB free, trying the next temp dir")
+        except OSError:
+            continue
+    raise RuntimeError("no temp dir with enough free space for Remotion")
+
+
 def clock_start(cfg, date: str) -> int:
     """Seconds after midnight (Belgrade) shown by the on-air clock at frame 0: the
     configured `motion_clock_start` (HH:MM), else the time of the render if it is the
@@ -521,8 +540,10 @@ def render(scr: dict, ctx: dict, cfg, day: Path, out_mp4: Path, log: Log,
         f"{sum(1 for x in plan['timeline'] if x['kind'] == 'shot')} shots, {len(plan['sfx'])} sfx "
         f"({time.time() - t0:.1f} s)")
 
-    tmp = Path(cfg.values.get("motion_tmp") or (cfg.out_root.parent / "tmp"))
-    tmp.mkdir(parents=True, exist_ok=True)
+    tmp = pick_tmp(cfg, log)
+    free_out = shutil.disk_usage(out_mp4.parent).free
+    if free_out < 400e6:
+        raise RuntimeError(f"only {free_out / 1e6:.0f} MB free next to {out_mp4}")
     env = dict(os.environ, TMPDIR=str(tmp), REMOTION_DISABLE_TELEMETRY="1")
     part = out_mp4.with_suffix(".motion.part.mp4")
     conc = str(cfg.values.get("motion_concurrency") or 8)

@@ -32,7 +32,7 @@ an animation bug costs the look, never the brief.
 
 | Piece | What it does |
 |---|---|
-| Open | About 9 s: light sweeps and streaks, a rotating wireframe globe with pulsing city dots (Belgrade in red), a 3D-extruded MORNING BRIEF logo that slams in on the open theme's `slam_s` mark with a flash, a lens flare and a camera shake, then the date, a LIVE bug, and a red whip wipe into the show. |
+| Open | 8 to 12 s (the theme's slam mark plus 5.5 s; 12 s with the current kit): light sweeps and streaks, a rotating wireframe globe with pulsing city dots (Belgrade in red), a 3D-extruded MORNING BRIEF logo that slams in on the open theme's `slam_s` mark with a flash, a lens flare and a camera shake, then the date, a LIVE bug, and a red whip wipe into the show. |
 | Bumpers | 2 s per segment: a skewed red panel wipes over the previous shot, the segment title lands with tracking compression between two rule lines, and the next shot wipes the red away. Each has a sting and a whoosh. The feature segment gets a gold flashing FEATURED REPORT plate and the `breaking_alert` sound. |
 | Lower thirds | The tag slides in, the white bar wipes open, the title rises out of a mask, a sheen passes; on exit it whips off left with a speed blur. A whoosh on each entry. Feature shots get a gold tag and a permanent FEATURED strap top right. |
 | Chrome | A permanent bug (MORNING BRIEF with a periodic sheen, the date, a live-ticking Belgrade clock with a blinking dot) and a crawl ticker with the script's ticker items. |
@@ -40,7 +40,8 @@ an animation bug costs the look, never the brief.
 | Charts | Drawn natively in SVG from `facts.json` series: the line draws on with a glowing pen, the area fills under it, the value counts along, colour by month direction, and the change badge lands at the end. |
 | Market board | Rows slide in staggered, each with a sparkline that draws on, values and changes counting up. |
 | Cards, agents, listing | Staggered reveals; the listing price counts up and the stock badge pops in. |
-| Quotes | A shot with `quote_of` becomes a pull-quote card: big quote mark, the text revealed line by line in step with the voice, the photo if the shot has one, the attribution, and an always-visible "Quote read by AI voice" label. With `[S1]`/`[S2]` tags in the text it becomes a two-box interview split screen whose active box follows the turns. |
+| Quotes | A shot with `quote_of` and no turns becomes a pull-quote card: big quote mark, the text revealed line by line in step with the voice, the photo if the shot has one, the attribution, and an always-visible "Quote read by AI voice" label. |
+| Dialogue | A shot with `[S1]`/`[S2]` turns and a `cast`: between two hosts, two name plates replace the lower third over the shot's own visual, the speaking one lit with a caption of its turn. With a guest in the cast it becomes a split screen; the guest side has the photo (if the visual is one), a name plate from `cast_names` or `quote_of`, and the AI-voice label. On-screen text goes through `speech.py`, so tags and nonverbals never show. |
 | Outro | The close shot's title gives way to a logo slam on the outro theme's hit, then a fade to black. |
 
 **Sync.** Each shot's length is computed from its own voice line exactly as in the
@@ -48,12 +49,17 @@ ffmpeg path (lead 0.15 s, 0.7 s on a segment's first shot, 0.35 s tail, the outr
 the last shot), and its audio is written padded to exactly that many frames, starting at
 the shot's first frame. Bumpers and the open sit between shots and carry no voice, so
 they cannot shift it. Line-by-line quote reveals spread the lines over the speech window
-in proportion to their length: close, not word-accurate.
+in proportion to their length, and dialogue turns by word count, because the voice gives
+no per-turn timings: close, not word-accurate.
 
 **Sound.** The mix happens in Remotion: per-shot voice, the bed looped under everything
-with a per-frame volume curve that ducks it under every speech window (0.30 in gaps,
-0.08 under speech), the open theme, stings, whooshes, a hit on chart and board reveals,
-and the outro theme timed so it ends with the video. The kit comes from
+with a per-frame volume curve that ducks it under every speech window, the open theme,
+stings, whooshes, a hit on chart and board reveals, and the outro theme timed so it ends
+with the video. Bed gains are computed from the bed's loudness (the manifest's
+`loudness.lufs_i`, else measured with ffmpeg's ebur128) to sit at about -25 LUFS in gaps
+and -33 LUFS under speech; the Kokoro voice measures about -19 LUFS. Sounds are placed on
+their marks: a sting's `hit_s` on the bumper title landing, a whoosh's middle on the
+panel crossing, the outro theme's `hit_s`/`final_hit_s` on the logo. The kit comes from
 `~/.local/share/morning-brief/sound/manifest.json` (config `sound_dir`). Until that
 exists, or for any sound it lacks, a placeholder kit made from `music.py`'s procedural
 sounds is used, written once with the same manifest schema to
