@@ -43,7 +43,8 @@ case "${1:-}" in
   setup)
     deps; models; dirs
     .venv/bin/morning-brief doctor >/dev/null || echo "morning-brief: doctor reports problems; run 'morning-brief doctor'" >&2
-    echo "morning-brief: installed. Schedule with: morning-brief-schedule (see README)" >&2
+    # Daily wake tasks; --if-missing keeps a time he already chose across reinstalls.
+    .venv/bin/morning-brief schedule --if-missing || echo "morning-brief: could not schedule (is wake installed?)" >&2
     ;;
   update)
     deps; models; dirs

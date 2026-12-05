@@ -52,6 +52,14 @@ def _build_parser() -> argparse.ArgumentParser:
     po = sub.add_parser("post", help="(re)post a brief's text version to Discord")
     po.add_argument("date", nargs="?")
 
+    sc = sub.add_parser("schedule", help="create/replace the daily wake tasks (mb-run, mb-play)")
+    sc.add_argument("--run-at", default="07:30", help="HH:MM Europe/Belgrade to build (default 07:30)")
+    sc.add_argument("--play-at", default="08:30", help="HH:MM to play on the projector (default 08:30)")
+    sc.add_argument("--play-until", default="08:58", help="stop retrying the projector at HH:MM")
+    sc.add_argument("--off", action="store_true", help="cancel both tasks")
+    sc.add_argument("--if-missing", action="store_true", help="do nothing if mb-run already exists")
+    sc.add_argument("--dry-run", action="store_true")
+
     sub.add_parser("status", help="latest brief, its checks, and where things live")
     sub.add_parser("doctor", help="check every dependency the pipeline needs")
     return p
@@ -86,6 +94,54 @@ def _doctor(cfg: config.Settings, log) -> int:
     print(json.dumps(checks, indent=1))
     hard = ["ffmpeg", "chrome", "claude", "kokoro_model", "kokoro_voices"]
     return 0 if all(checks[k] for k in hard) else 1
+
+
+def _next_at(hhmm: str) -> str:
+    from datetime import timedelta
+
+    hh, mm = map(int, hhmm.split(":"))
+    now = datetime.now(TZ)
+    at = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    if at <= now:
+        at += timedelta(days=1)
+    return at.isoformat()
+
+
+def _schedule(args, log) -> int:
+    wake = shutil.which("wake") or str(Path.home() / ".local/bin/wake")
+    existing = subprocess.run([wake, "list"], capture_output=True, text=True).stdout
+    have = {line.split()[0] for line in existing.splitlines()[1:] if line.strip()}
+    if args.if_missing and "mb-run" in have:
+        log("schedule: mb-run exists, leaving it")
+        return 0
+    exe = Path.home() / ".local/bin/morning-brief"
+    # wake runs tasks with a bare environment: claude, show, hotline-say need PATH.
+    path = "PATH=$HOME/.local/bin:$HOME/.claude/bin:/usr/local/bin:/usr/bin:$PATH"
+    log_file = Path.home() / ".local/state/morning-brief.log"
+    tasks = [
+        ("mb-run", args.run_at, f"{path} {exe} run --no-play >> {log_file} 2>&1", 3000),
+        ("mb-play", args.play_at, f"{path} {exe} play --wait-until {args.play_until} >> {log_file} 2>&1",
+         3600),
+    ]
+    rc = 0
+    for tid, at, cmd, timeout in tasks:
+        if tid in have and not args.dry_run:
+            subprocess.run([wake, "cancel", tid], capture_output=True)
+        if args.off:
+            log(f"schedule: cancelled {tid}")
+            continue
+        argv = [wake, "add", "--id", tid, "--at", _next_at(at), "--every", "1d", "--backend", "shell",
+                "--on", "archserver", "--timeout", str(timeout), "--task", cmd]
+        if args.dry_run:
+            print(" ".join(argv))
+            continue
+        r = subprocess.run(argv, capture_output=True, text=True)
+        if r.returncode != 0:
+            log(f"schedule: {tid} failed: {r.stderr.strip()}")
+            rc = 1
+        else:
+            log(f"schedule: {tid} daily at {at} Europe/Belgrade")
+    return rc
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -132,6 +188,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"out_root": str(cfg.out_root), "state": st, "latest": rep},
                              indent=1, default=str))
             return 0
+        if args.cmd == "schedule":
+            return _schedule(args, log)
         if args.cmd == "doctor":
             return _doctor(cfg, log)
     except (RuntimeError, subprocess.SubprocessError, OSError) as e:

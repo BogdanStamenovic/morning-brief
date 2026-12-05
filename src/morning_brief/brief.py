@@ -77,6 +77,10 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
         f"{datetime.fromtimestamp(since, TZ).strftime('%Y-%m-%d %H:%M')} -> {out}")
     if dry_run:
         return {"date": date, "out": str(out), "window_start": since, "dry_run": True}
+    # A finished day is not rebuilt (or re-posted) by a second scheduled firing.
+    if (out / "report.json").exists() and not fresh:
+        log(f"brief {date} already built; use --fresh to rebuild")
+        return json.loads((out / "report.json").read_text())
 
     t = time.time()
     facts = _cached(out / "facts.json", fresh, lambda: gather.gather_all(cfg, since, log))
