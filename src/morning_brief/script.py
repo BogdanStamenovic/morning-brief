@@ -21,6 +21,7 @@ TZ = ZoneInfo("Europe/Belgrade")
 SEGMENTS = ["open", "agents", "track", "feature", "serbia", "world", "economy", "tech",
             "markets", "close"]
 NEWS_SEGMENTS = {"feature", "serbia", "world", "economy", "tech"}
+SPEAKERS = {"anchor", "male", "female", "guest_male", "guest_female"}
 VISUAL_TYPES = {"photo", "feature_image", "chart", "board", "card", "title", "agents", "listing"}
 
 PROMPT = """You are the head writer of a TV morning news show made for one person: Bogdan,
@@ -74,6 +75,16 @@ VISUALS (pick the most fitting for each shot)
 - {{"type":"listing","id":123}}            a track listing card (track segment)
 - {{"type":"card","heading":"...","bullets":["...","..."]}}  text card, bullets <= 60 chars
 - {{"type":"title"}}                        segment title card (good first shot)
+
+SPEAKERS (this show has more than one voice; use it to make it lively)
+- Default speaker is the anchor. A shot may set "speaker": "male" | "female" |
+  "guest_male" | "guest_female" and "quote_of": "Name, role" to have a second voice READ
+  A REAL QUOTE. The `say` of a quote shot must be the person's exact words, copied
+  verbatim from the facts (feature facts or news summaries); the anchor introduces the
+  quote in the shot before ("Cloudflare's chief put it bluntly."). Pick the voice that
+  matches the person. Use 2 to 5 quote shots per show where real quotes exist.
+- "Interview" style: alternate anchor question shots and quote shots from the same
+  person. The guest's lines are still only verbatim quotes. Never invent their words.
 
 Each shot also has `lower_third`: {{"title": "<= 48 chars", "sub": "<= 80 chars"}}.
 Also give `ticker`: 8 to 14 short headline strings (<= 70 chars) for the crawl.
@@ -136,6 +147,10 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
             feature_urls.add(f["source"])
         n_feature_images = len(feature.get("images", []))
     listing_ids = {li["id"] for li in facts["track"].get("listings", [])}
+    texts = [i.get("title", "") + " " + i.get("summary", "") for i in facts["news"]["items"]]
+    if feature:
+        texts += [f["text"] for f in feature.get("facts", []) + feature.get("serbia_facts", [])]
+    corpus = _norm(" ".join(texts))
     segs = script.get("segments")
     if not isinstance(segs, list):
         return ["no segments list"]
@@ -170,6 +185,16 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
                 errs.append(f"{where}: unknown listing {v.get('id')!r}")
             elif t == "agents" and not v.get("rows"):
                 errs.append(f"{where}: agents board without rows")
+            spk = sh.get("speaker", "anchor")
+            if spk not in SPEAKERS:
+                errs.append(f"{where}: unknown speaker {spk!r}")
+            if sh.get("quote_of"):
+                if spk == "anchor":
+                    errs.append(f"{where}: quote shot must use a non-anchor speaker")
+                if _norm(say) not in corpus:
+                    errs.append(f"{where}: quote is not verbatim in the facts: {say[:60]!r}")
+            elif spk != "anchor":
+                errs.append(f"{where}: non-anchor speaker without quote_of")
             if s.get("id") in NEWS_SEGMENTS:
                 srcs = sh.get("sources") or []
                 if not srcs:
@@ -182,6 +207,15 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
     if not script.get("ticker"):
         errs.append("missing ticker")
     return errs
+
+
+def _norm(t: str) -> str:
+    """Lowercase, unify quotes and dashes, drop punctuation, collapse whitespace: so a
+    verbatim quote matches its source despite typography."""
+    t = t.lower().replace("\u2019", "'").replace("\u2018", "'")
+    t = re.sub(r"[\u201c\u201d\"]", "", t)
+    t = re.sub(r"[^\w' ]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def _extract_json(text: str) -> dict:

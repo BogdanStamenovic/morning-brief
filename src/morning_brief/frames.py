@@ -92,6 +92,8 @@ def overlay_html(shot: dict, seg: dict, ctx: dict) -> str:
             f"<div class='l3'><div class='tag'>{esc(seg['title'])}</div><div class='bar'>"
             f"<div class='t'>{esc(l3.get('title', ''))}</div><div class='s'>{esc(l3.get('sub', ''))}</div>"
             f"</div></div>")
+    if shot.get("quote_of"):
+        parts.append("<div class='credit' style='bottom:220px'>Quote read by AI voice</div>")
     credit = None
     if v["type"] == "photo":
         credit = ctx["news_by_id"].get(v.get("news_id"), {}).get("source")
@@ -121,7 +123,8 @@ def build_frames(script: dict, ctx: dict, outdir: Path, log: Log) -> list[dict]:
             jobs.append({"id": sid, "seg": seg["id"], "seg_index": si, "shot_index": k,
                          "bg": outdir / f"{sid}_bg.png", "ov": outdir / f"{sid}_ov.png",
                          "bg_html": bg_html, "ov_html": overlay_html(shot, seg, ctx),
-                         "ken_burns": kb, "say": shot["say"]})
+                         "ken_burns": kb, "say": shot["say"],
+                         "speaker": shot.get("speaker", "anchor"), "quote_of": shot.get("quote_of")})
 
     def work(j: dict) -> None:
         render_html(j["bg_html"], j["bg"])

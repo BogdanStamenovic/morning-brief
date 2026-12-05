@@ -41,3 +41,31 @@ def test_url_in_speech_and_order():
     errs = script.validate(s, _facts(), None, set(), set())
     assert any("URL" in e for e in errs)
     assert any("segment order" in e for e in errs)
+
+
+def _quote_script(say, speaker="male"):
+    s = _script()
+    s["segments"][3]["shots"][0].update(say=say, speaker=speaker, quote_of="Matthew Prince")
+    return s
+
+
+FEATURE = {"facts": [{"text": "He posted: 'Do not ignore this. Do not underestimate it.'",
+                      "source": "https://x/1"}], "images": []}
+
+
+def test_verbatim_quote_passes_despite_typography():
+    s = _quote_script("“Do not ignore this — do not underestimate it.”")
+    errs = script.validate(s, _facts(), FEATURE, set(), set())
+    assert not any("quote" in e for e in errs), errs
+
+
+def test_invented_quote_fails():
+    s = _quote_script("We are all doomed, sell everything.")
+    errs = script.validate(s, _facts(), FEATURE, set(), set())
+    assert any("not verbatim" in e for e in errs)
+
+
+def test_quote_needs_non_anchor_voice():
+    s = _quote_script("Do not ignore this.", speaker="anchor")
+    errs = script.validate(s, _facts(), FEATURE, set(), set())
+    assert any("non-anchor" in e for e in errs)

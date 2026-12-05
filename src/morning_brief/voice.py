@@ -42,36 +42,36 @@ class Voice:
         self.order = [b for b in dict.fromkeys(order) if b != "anchor"]
         self.used: dict[str, int] = {}
 
-    def _kokoro_say(self, text: str) -> np.ndarray:
+    def _kokoro_say(self, text: str, speaker: str = "anchor") -> np.ndarray:
         if self._kokoro is None:
             from kokoro_onnx import Kokoro
 
             m = self.cfg.models_dir
             self._kokoro = Kokoro(str(m / "kokoro-v1.0.int8.onnx"), str(m / "voices-v1.0.bin"))
-        v = self.cfg["kokoro_voice"]
+        v = KOKORO_SPEAKERS.get(speaker, self.cfg["kokoro_voice"])
         samples, sr = self._kokoro.create(text, voice=v, speed=float(self.cfg["kokoro_speed"]),
                                           lang="en-gb" if v.startswith("b") else "en-us")
         return _resample(np.asarray(samples), sr)
 
-    def _cvoice_say(self, text: str) -> np.ndarray:
+    def _cvoice_say(self, text: str, speaker: str = "anchor") -> np.ndarray:
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "o.wav"
             subprocess.run(["cvoice", "say", "-p", self.cfg["cvoice_profile"], text, "-s", str(out),
                             "-d"], check=True, capture_output=True, timeout=600)
             return _read(out)
 
-    def _espeak_say(self, text: str) -> np.ndarray:
+    def _espeak_say(self, text: str, speaker: str = "anchor") -> np.ndarray:
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "o.wav"
             subprocess.run(["espeak-ng", "-v", "en-us", "-s", "165", "-w", str(out), text],
                            check=True, capture_output=True, timeout=120)
             return _read(out)
 
-    def say(self, text: str) -> np.ndarray:
+    def say(self, text: str, speaker: str = "anchor") -> np.ndarray:
         last: Exception | None = None
         for backend in self.order:
             try:
-                x = getattr(self, f"_{backend}_say")(text)
+                x = getattr(self, f"_{backend}_say")(text, speaker)
             except Exception as e:  # noqa: BLE001 - fall through to the next backend
                 last = e
                 self.log(f"voice: {backend} failed: {e}")
@@ -87,6 +87,15 @@ class Voice:
         raise RuntimeError(f"no voice backend produced audio: {last}")
 
 
+# Kokoro stand-ins per speaker, used when anchor-voice is absent or misses a line.
+KOKORO_SPEAKERS = {"male": "am_michael", "female": "bf_emma", "guest_male": "bm_george",
+                   "guest_female": "af_bella"}
+
+
+def _spk(item: tuple) -> str:
+    return item[2] if len(item) > 2 and item[2] else "anchor"
+
+
 def _anchor_batch(cfg: Settings, items: list[tuple[str, str]], workdir: Path, log: Log
                   ) -> dict[str, np.ndarray]:
     """Run the external anchor-voice tool once for all lines. Missing lines are simply
@@ -100,7 +109,8 @@ def _anchor_batch(cfg: Settings, items: list[tuple[str, str]], workdir: Path, lo
         return {}
     workdir.mkdir(parents=True, exist_ok=True)
     src = workdir / "shots.json"
-    src.write_text(json.dumps([{"id": i, "text": t} for i, t in items], ensure_ascii=False))
+    src.write_text(json.dumps([{"id": it[0], "text": it[1], "speaker": _spk(it)} for it in items],
+                              ensure_ascii=False))
     out = workdir / "anchor"
     cmd = [exe, "batch", "--engine", cfg["anchor_engine"], "--voice", cfg["anchor_voice"],
            "--in", str(src), "--out", str(out)]
@@ -109,7 +119,8 @@ def _anchor_batch(cfg: Settings, items: list[tuple[str, str]], workdir: Path, lo
     if r.returncode != 0:
         log(f"voice: anchor-voice exit {r.returncode}: {r.stderr.strip()[-300:]}")
     res: dict[str, np.ndarray] = {}
-    for i, _ in items:
+    for it in items:
+        i = it[0]
         f = out / f"{i}.wav"
         if f.exists():
             try:
@@ -131,11 +142,11 @@ def synth_all(cfg: Settings, items: list[tuple[str, str]], voice_dir: Path, log:
 
     voice_dir.mkdir(parents=True, exist_ok=True)
     man_path = voice_dir / "manifest.json"
-    want = {i: t for i, t in items}
+    want = {it[0]: (it[1], _spk(it)) for it in items}
     if man_path.exists():
         man = json.loads(man_path.read_text())
-        if all(i in man and man[i].get("text") == t and Path(man[i]["path"]).exists()
-               for i, t in want.items()):
+        if all(i in man and man[i].get("text") == t and man[i].get("speaker", "anchor") == sp
+               and Path(man[i]["path"]).exists() for i, (t, sp) in want.items()):
             log(f"voice: reusing {len(man)} cached lines")
             return man
     got: dict[str, tuple[np.ndarray, str]] = {}
@@ -143,17 +154,19 @@ def synth_all(cfg: Settings, items: list[tuple[str, str]], voice_dir: Path, log:
         for i, x in _anchor_batch(cfg, items, voice_dir / "work", log).items():
             got[i] = (x, "anchor")
     v = Voice(cfg, log)
-    for i, t in items:
+    for it in items:
+        i, t = it[0], it[1]
         if i not in got:
-            x = v.say(t)
+            x = v.say(t, _spk(it))
             got[i] = (x, next(iter(v.last_backend)) if hasattr(v, "last_backend") else "fallback")
     man = {}
-    for i, t in items:
+    for it in items:
+        i, t = it[0], it[1]
         x, backend = got[i]
         p = voice_dir / f"{i}.wav"
         sf.write(str(p), x, SR)
         man[i] = {"path": str(p), "duration_s": round(len(x) / SR, 3), "backend": backend,
-                  "text": t}
+                  "text": t, "speaker": _spk(it)}
     man_path.write_text(json.dumps(man, ensure_ascii=False, indent=1))
     counts: dict[str, int] = {}
     for m in man.values():
