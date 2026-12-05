@@ -201,3 +201,17 @@ Splitting generation from playback keeps the projector quiet while he may still 
   brief (see the report for the post-2026-12-09 poweroff plan).
 - **A run takes about 15 minutes, almost all of it on the CPU**: voice synthesis and the
   1080p Ken Burns encode.
+- **The animated render is CPU-bound and shares the box.** Measured on the 2026-12-05
+  data (586 s of video, 14,655 frames, concurrency 8): 520 s wall time with load around
+  11, about 28 frames/s, 105 MB. With MusicGen and Dia jobs running alongside, the same
+  render's first estimate was 26 minutes. Nothing in it needs the GPU.
+- **The animated renderer is not a broadcast tool.** There is no anchor on camera, the
+  "3D" logo is layered text shadows under a CSS perspective, and the globe is a wireframe
+  without coastlines. Motion blur is a short CSS blur while an element moves fast, not
+  real temporal blur.
+- **Dialogue and quote timing is estimated.** Lines and turns are spread over the speech
+  window by length; a fast or slow read drifts the highlight by up to a second or so. The
+  voice itself is always in sync.
+- **Remotion needs ~780 MB on disk** (node_modules plus its headless Chrome and webpack
+  cache) and up to ~1 GB of temp space per render. Both go on /mnt/offload; if it is
+  missing or full, the render falls back to /tmp or to the ffmpeg renderer.
