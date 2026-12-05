@@ -242,8 +242,9 @@ a reinstall.
   upload limit on this server, so Discord gets a 95 s 720p clip, the tailnet link and the
   text version.
 - **The box schedule is a hard dependency.** If archserver is off at 06:45, there is no
-  brief. From 2026-12-10 the box powers off at 09:02 and wakes only at 09:00, so it needs
-  an extra WOL around 06:30. That is his or the operator's call.
+  brief. The box powers off at 09:02 from 2026-12-10, so the operator's server-side wake
+  task `mb-wake-0630` sends a WOL at 06:30 CET every day. It is owned by hotline-80, not
+  by this tool.
 - **A run takes about an hour** and holds the GPU for about 30 of those minutes.
   - **Wall time:** Chatterbox about 28 min, Dia about 35 min.
   - **Contention:** another GPU user at 06:45 delays the voice stage behind the shared lock
