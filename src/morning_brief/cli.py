@@ -53,8 +53,9 @@ def _build_parser() -> argparse.ArgumentParser:
     po.add_argument("date", nargs="?")
 
     sc = sub.add_parser("schedule", help="create/replace the daily wake tasks (mb-run, mb-play)")
-    sc.add_argument("--run-at", default="07:30", help="HH:MM Europe/Belgrade to build (default 07:30)")
-    sc.add_argument("--play-at", default="08:30", help="HH:MM to play on the projector (default 08:30)")
+    sc.add_argument("--run-at", default="06:45", help="HH:MM Europe/Belgrade to build (default 06:45: a Dia-voiced build takes ~1 h)")
+    sc.add_argument("--play-at", default=None,
+                    help="HH:MM to auto-play on the projector (default: none; he plays it on request)")
     sc.add_argument("--play-until", default="08:58", help="stop retrying the projector at HH:MM")
     sc.add_argument("--off", action="store_true", help="cancel both tasks")
     sc.add_argument("--if-missing", action="store_true", help="do nothing if mb-run already exists")
@@ -121,11 +122,12 @@ def _schedule(args, log) -> int:
     # wake runs tasks with a bare environment: claude, show, hotline-say need PATH.
     path = "PATH=$HOME/.local/bin:$HOME/.claude/bin:/usr/local/bin:/usr/bin:$PATH"
     log_file = Path.home() / ".local/state/morning-brief.log"
-    tasks = [
-        ("mb-run", args.run_at, f"{path} {exe} run --no-play >> {log_file} 2>&1", 3000),
-        ("mb-play", args.play_at, f"{path} {exe} play --wait-until {args.play_until} >> {log_file} 2>&1",
-         3600),
+    tasks: list = [
+        ("mb-run", args.run_at, f"{path} {exe} run --no-play >> {log_file} 2>&1", 5400),
     ]
+    if args.play_at or args.off:
+        tasks.append(("mb-play", args.play_at or "08:30",
+                      f"{path} {exe} play --wait-until {args.play_until} >> {log_file} 2>&1", 3600))
     rc = 0
     for tid, at, cmd, timeout in tasks:
         if tid in have and not args.dry_run:
