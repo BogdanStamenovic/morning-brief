@@ -48,6 +48,9 @@ def _build_parser() -> argparse.ArgumentParser:
     pl = sub.add_parser("play", help="put a brief on the projector")
     pl.add_argument("date", nargs="?", help="YYYY-MM-DD (default: latest)")
     pl.add_argument("--wait-until", help="retry while the projector is off, until HH:MM")
+    pl.add_argument("--auto", action="store_true",
+                    help="scheduled auto-play: today's brief only, once per day (skips if it was "
+                         "already played by anyone), never cuts in on something already on the wall")
 
     po = sub.add_parser("post", help="(re)post a brief's text version to Discord")
     po.add_argument("date", nargs="?")
@@ -56,7 +59,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--run-at", default="06:45", help="HH:MM Europe/Belgrade to build (default 06:45: a Dia-voiced build takes ~1 h)")
     sc.add_argument("--play-at", default=None,
                     help="HH:MM to auto-play on the projector (default: none; he plays it on request)")
-    sc.add_argument("--play-until", default="08:58", help="stop retrying the projector at HH:MM")
+    sc.add_argument("--play-until", default=None,
+                    help="stop retrying the projector at HH:MM (default: two hours after --play-at)")
     sc.add_argument("--off", action="store_true", help="cancel both tasks")
     sc.add_argument("--if-missing", action="store_true", help="do nothing if mb-run already exists")
     sc.add_argument("--dry-run", action="store_true")
@@ -77,6 +81,31 @@ def _latest(cfg: config.Settings, date: str | None) -> Path | None:
     days = sorted(d for d in root.glob("????-??-??") if (d / "report.json").exists()) \
         if root.exists() else []
     return days[-1] if days else None
+
+
+def _main_video(vids: list[Path]) -> Path:
+    """The day's main cut, not a kept alternate like -v1.mp4 or -v2-chatterbox.mp4."""
+    main = [v for v in vids if v.stem.count("-") == 4]
+    return (main or vids)[-1]
+
+
+def _auto_play(cfg: config.Settings, args, log) -> int:
+    """Today's brief only; waits for a late build until --wait-until; one play per day."""
+    import time
+
+    today = args.date or datetime.now(TZ).strftime("%Y-%m-%d")
+    hh, mm = map(int, (args.wait_until or "23:59").split(":"))
+    end = datetime.now(TZ).replace(hour=hh, minute=mm, second=0, microsecond=0)
+    while True:
+        d = cfg.out_root / today
+        vids = sorted(d.glob("morning-brief-*.mp4")) if (d / "report.json").exists() else []
+        if vids:
+            return 0 if deliver.play(_main_video(vids), args.wait_until, log, how="auto") else 1
+        if datetime.now(TZ) >= end:
+            log(f"auto-play: no brief for {today} by {args.wait_until}")
+            return 1
+        log(f"auto-play: brief for {today} not built yet, waiting")
+        time.sleep(120)
 
 
 def _doctor(cfg: config.Settings, log) -> int:
@@ -126,8 +155,11 @@ def _schedule(args, log) -> int:
         ("mb-run", args.run_at, f"{path} {exe} run --no-play >> {log_file} 2>&1", 5400),
     ]
     if args.play_at or args.off:
-        tasks.append(("mb-play", args.play_at or "08:30",
-                      f"{path} {exe} play --wait-until {args.play_until} >> {log_file} 2>&1", 3600))
+        at = args.play_at or "10:00"
+        hh, mm = map(int, at.split(":"))
+        until = args.play_until or f"{min(hh + 2, 23):02d}:{mm:02d}"
+        tasks.append(("mb-play", at,
+                      f"{path} {exe} play --auto --wait-until {until} >> {log_file} 2>&1", 3 * 3600))
     rc = 0
     for tid, at, cmd, timeout in tasks:
         if tid in have and not args.dry_run:
@@ -170,12 +202,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(rep, indent=1, default=str))
             return 0
         if args.cmd == "play":
+            if args.auto:
+                return _auto_play(cfg, args, log)
             d = _latest(cfg, args.date)
             vids = sorted(d.glob("morning-brief-*.mp4")) if d else []
             if not vids:
                 log("no brief found")
                 return 1
-            return 0 if deliver.play(vids[-1], args.wait_until, log) else 1
+            return 0 if deliver.play(_main_video(vids), args.wait_until, log) else 1
         if args.cmd == "post":
             d = _latest(cfg, args.date)
             if not d:

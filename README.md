@@ -213,7 +213,17 @@ done. A voiced, animated build takes about an hour:
 | Voice | about 28–35 min |
 | Render | about 6–13 min |
 
-Projector auto-play is opt-in: `morning-brief schedule --play-at 08:30` adds `mb-play`.
+Projector auto-play is opt-in: `morning-brief schedule --play-at 10:00` adds `mb-play`, which
+runs `morning-brief play --auto`. It plays the day's brief at most once:
+
+- Every successful play, by hand or automatic, writes `played.json` into the day directory.
+  Auto-play does nothing once that file exists, so a brief he already watched never replays.
+- It never interrupts something already playing on the projector (`show status` says it is live).
+  It waits instead.
+- If the projector is off, busy, or the brief is not built yet, it retries every 2 minutes
+  until `--play-until`, which defaults to two hours after `--play-at`.
+- The video streams from archserver over AirPlay, so the box must be awake for the whole play.
+
 `setup` schedules `mb-run` only if it does not already exist, so a time he chose survives
 a reinstall.
 

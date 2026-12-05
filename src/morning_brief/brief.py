@@ -168,7 +168,7 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
                   f"replay with `morning-brief play`). Text version below; every news line links its source.")
         deliver.post_discord(deliver.text_version(scr, news_by_id, header), log)
     if play:
-        report["played"] = deliver.play(mp4, cfg["play_deadline"], log)
+        report["played"] = deliver.play(mp4, cfg["play_deadline"], log, how="run")
         visuals.dump(out / "report.json", report)
         if post and not report["played"]:
             deliver.post_discord([f"Projector was not reachable until {cfg['play_deadline']}; "

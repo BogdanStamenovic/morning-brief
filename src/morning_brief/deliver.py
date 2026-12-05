@@ -104,18 +104,48 @@ def _show(args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run([exe, *args], capture_output=True, text=True, timeout=180)
 
 
-def play(video: Path, deadline: str | None, log: Log, interval: int = 120) -> bool:
-    """Put the video on the projector; if it is off, retry until `deadline` (HH:MM local)."""
+def was_played(day: Path) -> bool:
+    return (day / "played.json").exists()
+
+
+def _mark_played(video: Path, how: str) -> None:
+    import json
+
+    (video.parent / "played.json").write_text(json.dumps(
+        {"at": datetime.now(TZ).isoformat(timespec="seconds"), "video": video.name, "how": how}))
+
+
+def wall_busy() -> bool:
+    """True when the projector is showing something live, so auto-play must not cut in."""
+    import json
+
+    try:
+        st = json.loads(_show(["status", "--json"]).stdout or "{}")
+    except (ValueError, subprocess.SubprocessError):
+        return False
+    return bool(st.get("alive")) and st.get("phase") not in ("stopped", "error", "failed")
+
+
+def play(video: Path, deadline: str | None, log: Log, interval: int = 120, how: str = "manual") -> bool:
+    """Put the video on the projector; if it is off, retry until `deadline` (HH:MM local).
+    Every successful play leaves played.json in the day dir; auto-play reads it."""
     end = None
     if deadline:
         hh, mm = map(int, deadline.split(":"))
         end = datetime.now(TZ).replace(hour=hh, minute=mm, second=0, microsecond=0)
     while True:
-        r = _show(["video", str(video)])
-        if r.returncode == 0:
-            log("projector: playing")
+        if how == "auto" and was_played(video.parent):
+            log("projector: already played today, auto-play stands down")
             return True
-        log(f"projector: not available ({r.stderr.strip()[:160]})")
+        if how == "auto" and wall_busy():
+            log("projector: busy with something else, not cutting in")
+        else:
+            r = _show(["video", str(video)])
+            if r.returncode == 0:
+                _mark_played(video, how)
+                log("projector: playing")
+                return True
+            log(f"projector: not available ({r.stderr.strip()[:160]})")
         if end is None or datetime.now(TZ) >= end:
             return False
         time.sleep(interval)
