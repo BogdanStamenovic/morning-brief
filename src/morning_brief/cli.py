@@ -1,0 +1,140 @@
+"""Command-line interface for morning-brief.
+
+stdout carries only real output (JSON reports, status); progress, warnings and
+errors go to stderr. Exit codes: 0 success, 1 a stage failed, 2 usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from collections.abc import Sequence
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from . import __version__, brief, config, deliver
+
+TZ = ZoneInfo("Europe/Belgrade")
+
+
+class _UsageError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str):  # type: ignore[override]
+        raise _UsageError(message)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = _Parser(prog="morning-brief", description=__doc__.splitlines()[0])
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument("-v", "--verbose", action="store_true")
+    p.add_argument("-q", "--quiet", action="store_true")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="produce today's brief (and post it / play it)")
+    r.add_argument("--date", help="YYYY-MM-DD (default today, Europe/Belgrade)")
+    r.add_argument("--fresh", action="store_true", help="redo every stage, ignore cached outputs")
+    r.add_argument("--since-hours", type=float, help="facts window instead of 'since last brief'")
+    r.add_argument("--no-post", action="store_true", help="do not post the text version to Discord")
+    r.add_argument("--no-play", action="store_true", help="do not put it on the projector")
+    r.add_argument("--dry-run", action="store_true", help="show what would run, change nothing")
+
+    pl = sub.add_parser("play", help="put a brief on the projector")
+    pl.add_argument("date", nargs="?", help="YYYY-MM-DD (default: latest)")
+    pl.add_argument("--wait-until", help="retry while the projector is off, until HH:MM")
+
+    po = sub.add_parser("post", help="(re)post a brief's text version to Discord")
+    po.add_argument("date", nargs="?")
+
+    sub.add_parser("status", help="latest brief, its checks, and where things live")
+    sub.add_parser("doctor", help="check every dependency the pipeline needs")
+    return p
+
+
+def _latest(cfg: config.Settings, date: str | None) -> Path | None:
+    root = cfg.out_root
+    if date:
+        d = root / date
+        return d if d.exists() else None
+    days = sorted(d for d in root.glob("????-??-??") if (d / "report.json").exists()) \
+        if root.exists() else []
+    return days[-1] if days else None
+
+
+def _doctor(cfg: config.Settings, log) -> int:
+    checks = {
+        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "chrome": bool(shutil.which("google-chrome-stable")),
+        "claude": bool(shutil.which("claude")),
+        "espeak-ng": bool(shutil.which("espeak-ng")),
+        "show": bool(shutil.which("show") or (Path.home() / ".local/bin/show").exists()),
+        "hotline-say": bool(shutil.which("hotline-say")
+                            or (Path.home() / ".claude/bin/hotline-say").exists()),
+        "kokoro_model": (cfg.models_dir / "kokoro-v1.0.int8.onnx").exists(),
+        "kokoro_voices": (cfg.models_dir / "voices-v1.0.bin").exists(),
+        "track_db": Path(cfg["track_db"]).exists(),
+        "agents_json": Path(cfg["agents_json"]).exists(),
+        "hotline_env": Path(cfg["hotline_env"]).exists(),
+        "out_root": str(cfg.out_root),
+    }
+    print(json.dumps(checks, indent=1))
+    hard = ["ffmpeg", "chrome", "claude", "kokoro_model", "kokoro_voices"]
+    return 0 if all(checks[k] for k in hard) else 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    try:
+        args = _build_parser().parse_args(argv)
+    except _UsageError as e:
+        print(f"morning-brief: {e}", file=sys.stderr)
+        return 2
+    quiet = args.quiet
+
+    def log(msg: str) -> None:
+        if not quiet:
+            stamp = datetime.now(TZ).strftime("%H:%M:%S")
+            print(f"[{stamp}] {msg}", file=sys.stderr, flush=True)
+
+    cfg = config.load()
+    try:
+        if args.cmd == "run":
+            rep = brief.run(cfg, log, date=args.date, fresh=args.fresh, since_hours=args.since_hours,
+                            post=not args.no_post, play=not args.no_play, dry_run=args.dry_run)
+            print(json.dumps(rep, indent=1, default=str))
+            return 0
+        if args.cmd == "play":
+            d = _latest(cfg, args.date)
+            vids = sorted(d.glob("morning-brief-*.mp4")) if d else []
+            if not vids:
+                log("no brief found")
+                return 1
+            return 0 if deliver.play(vids[-1], args.wait_until, log) else 1
+        if args.cmd == "post":
+            d = _latest(cfg, args.date)
+            if not d:
+                log("no brief found")
+                return 1
+            scr = json.loads((d / "script.json").read_text())
+            facts = json.loads((d / "facts.json").read_text())
+            news = {i["id"]: i for i in facts["news"]["items"]}
+            msgs = deliver.text_version(scr, news, f"**Morning Brief, {d.name}** (repost)")
+            return 0 if deliver.post_discord(msgs, log) else 1
+        if args.cmd == "status":
+            d = _latest(cfg, None)
+            st = brief.load_state(cfg)
+            rep = json.loads((d / "report.json").read_text()) if d else None
+            print(json.dumps({"out_root": str(cfg.out_root), "state": st, "latest": rep},
+                             indent=1, default=str))
+            return 0
+        if args.cmd == "doctor":
+            return _doctor(cfg, log)
+    except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        log(f"error: {e}")
+        return 1
+    return 2

@@ -1,0 +1,229 @@
+"""Turn gathered facts into an anchor script (a shot list) with `claude -p`.
+
+The model only writes; it gets no tools. A validator checks every shot against
+the gathered ids and source URLs and feeds its complaints back for another try,
+so an invented source or a dangling image reference is caught here rather than
+on the wall.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Callable
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+Log = Callable[[str], None]
+TZ = ZoneInfo("Europe/Belgrade")
+
+SEGMENTS = ["open", "agents", "track", "feature", "serbia", "world", "economy", "tech",
+            "markets", "close"]
+NEWS_SEGMENTS = {"feature", "serbia", "world", "economy", "tech"}
+VISUAL_TYPES = {"photo", "feature_image", "chart", "board", "card", "title", "agents", "listing"}
+
+PROMPT = """You are the head writer of a TV morning news show made for one person: Bogdan,
+an engineer in Serbia who runs a fleet of AI agents on his machines. Write today's
+show as a JSON shot list. The anchor voice reads `say` aloud; viewers see `visual`.
+
+Date: {date}. Facts window: since {window}.
+
+HARD RULES
+- Use ONLY the facts below. No outside knowledge, no invented numbers, names or quotes.
+  If something is uncertain or disputed in the facts, say so on air.
+- Every shot in segments feature, serbia, world, economy, tech must list `sources`:
+  news ids (like "n12") or exact URLs from the feature file. Other segments may cite
+  agent names, "track", or market symbols.
+- Plain spoken English, short sentences, numbers written the way they should be read
+  ("about 22 percent", "forty-three thousand dollars"). No markdown, no emoji, no URLs
+  in `say`. Serbian names keep their diacritics (Čačak).
+- Total spoken length 900 to 1250 words (about 6 to 8 minutes). Each shot's `say` is
+  1 to 3 sentences (10 to 60 words).
+- Segment order exactly: open, agents, track, feature, serbia, world, economy, tech,
+  markets, close. Each segment has 1 to 7 shots; feature may have up to 10.
+
+SEGMENT GUIDANCE
+- open: greet, date, the three headlines of the day (one sentence each).
+- agents: what his agents ACHIEVED in the window — finished results, shipped things,
+  findings, blockers that need him. Group by importance, not by agent. Skip noise
+  (heartbeats, "still working"). Name agents by their name. Use visual type "agents"
+  with up to 6 rows of {{"name", "line"}} (line <= 70 chars) for the board shots.
+- track: the deal-hunter listings. Be honest about verification state: page_state
+  "unknown" means stock was NOT verified; say so. Use visual "listing" with a listing id.
+- feature: the featured story from the feature file, told as a clear explainer in
+  time order, ending with what it means for Bogdan (including the Monero answer).
+  Use feature_image visuals (index into the feature images) and charts.
+  Fold the feature's Serbia facts into the serbia segment instead.
+- serbia: the big Serbian politics and society stories (feature serbia_facts first),
+  then the biggest Serbian headlines from the news items. Serbian-language headlines
+  must be translated to English.
+- world: big world politics. economy: economics and business. tech: technology.
+  Pick the 2 to 4 biggest stories each; do not repeat the feature.
+- markets: the board, then the 1 to 2 most notable movers with a chart. Always state
+  the reference date given in change_since for a move ("since the December 3rd close").
+- close: one-line sign-off.
+
+VISUALS (pick the most fitting for each shot)
+- {{"type":"photo","news_id":"n12"}}      real photo of that news item (only ids listed
+                                            under has_image)
+- {{"type":"feature_image","index":0}}    real photo from the feature file
+- {{"type":"chart","id":"BTC-USD"}}        1-month price chart; ids: {chart_ids}
+- {{"type":"board","id":"markets"}}        market board with all quotes
+- {{"type":"agents","rows":[...]}}          agent board (agents segment)
+- {{"type":"listing","id":123}}            a track listing card (track segment)
+- {{"type":"card","heading":"...","bullets":["...","..."]}}  text card, bullets <= 60 chars
+- {{"type":"title"}}                        segment title card (good first shot)
+
+Each shot also has `lower_third`: {{"title": "<= 48 chars", "sub": "<= 80 chars"}}.
+Also give `ticker`: 8 to 14 short headline strings (<= 70 chars) for the crawl.
+
+OUTPUT: only JSON, no prose, shape:
+{{"ticker":[...],"segments":[{{"id":"open","title":"GOOD MORNING","shots":[{{"say":"...",
+"visual":{{...}},"lower_third":{{"title":"...","sub":"..."}},"sources":["..."]}}]}}]}}
+
+FACTS
+{facts}
+"""
+
+
+def compact_facts(facts: dict, feature: dict | None, has_image: set[str]) -> str:
+    agents = []
+    budget = 60000
+    for a in facts["agents"]:
+        if a["name"] == "morning-brief":
+            continue
+        posts = a["posts"]
+        # Final reports carry the achievements; keep them whole, trim the chatter.
+        key = [p for p in posts if re.search(r"final report|done|shipped|pushed|result",
+                                              p["text"], re.I)]
+        rest = [p for p in posts if p not in key]
+        chosen = (key[-4:] + rest[-4:])
+        chosen.sort(key=lambda p: p["at"])
+        text = [f"[{p['at']} {p['who']}] {p['text'][:1500]}" for p in chosen]
+        blob = {"name": a["name"], "task": a["task"][:200], "n_posts": a["n_posts"],
+                "posts": text}
+        size = len(json.dumps(blob))
+        if size > budget:
+            break
+        budget -= size
+        agents.append(blob)
+    news = [{k: i[k] for k in ("id", "section", "source", "title", "summary", "published")}
+            for i in facts["news"]["items"]]
+    markets = [{k: q.get(k) for k in ("symbol", "label", "last", "currency", "change_pct",
+                                      "change_since", "month_pct", "as_of")}
+               for q in facts["markets"]["quotes"]]
+    data = {
+        "agents_overnight": agents,
+        "git_commits_in_window": facts["git"],
+        "track": facts["track"],
+        "news_items": news,
+        "has_image": sorted(has_image, key=lambda s: int(s[1:])),
+        "markets": markets,
+        "feature": feature,
+    }
+    return json.dumps(data, ensure_ascii=False, indent=0, default=str)
+
+
+def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str],
+             has_image: set[str]) -> list[str]:
+    errs: list[str] = []
+    news_ids = {i["id"] for i in facts["news"]["items"]}
+    feature_urls: set[str] = set()
+    n_feature_images = 0
+    if feature:
+        for f in feature.get("facts", []) + feature.get("serbia_facts", []):
+            feature_urls.add(f["source"])
+        n_feature_images = len(feature.get("images", []))
+    listing_ids = {li["id"] for li in facts["track"].get("listings", [])}
+    segs = script.get("segments")
+    if not isinstance(segs, list):
+        return ["no segments list"]
+    ids = [s.get("id") for s in segs]
+    if ids != SEGMENTS:
+        errs.append(f"segment order must be {SEGMENTS}, got {ids}")
+    words = 0
+    for s in segs:
+        shots = s.get("shots") or []
+        if not shots:
+            errs.append(f"segment {s.get('id')} has no shots")
+        for k, sh in enumerate(shots):
+            where = f"{s.get('id')}[{k}]"
+            say = (sh.get("say") or "").strip()
+            if not say:
+                errs.append(f"{where}: empty say")
+            if "http" in say or "*" in say:
+                errs.append(f"{where}: say contains a URL or markdown")
+            words += len(say.split())
+            v = sh.get("visual") or {}
+            t = v.get("type")
+            if t not in VISUAL_TYPES:
+                errs.append(f"{where}: bad visual type {t!r}")
+            elif t == "photo" and v.get("news_id") not in has_image:
+                errs.append(f"{where}: photo news_id {v.get('news_id')!r} has no image")
+            elif t == "feature_image" and not (
+                    isinstance(v.get("index"), int) and 0 <= v["index"] < n_feature_images):
+                errs.append(f"{where}: feature_image index out of range")
+            elif t == "chart" and v.get("id") not in chart_ids:
+                errs.append(f"{where}: unknown chart {v.get('id')!r}")
+            elif t == "listing" and v.get("id") not in listing_ids:
+                errs.append(f"{where}: unknown listing {v.get('id')!r}")
+            elif t == "agents" and not v.get("rows"):
+                errs.append(f"{where}: agents board without rows")
+            if s.get("id") in NEWS_SEGMENTS:
+                srcs = sh.get("sources") or []
+                if not srcs:
+                    errs.append(f"{where}: news shot without sources")
+                for src in srcs:
+                    if src not in news_ids and src not in feature_urls:
+                        errs.append(f"{where}: unknown source {src!r}")
+    if not 800 <= words <= 1400:
+        errs.append(f"total spoken words {words}, need 900-1250")
+    if not script.get("ticker"):
+        errs.append("missing ticker")
+    return errs
+
+
+def _extract_json(text: str) -> dict:
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b < 0:
+        raise ValueError("no JSON object in model output")
+    return json.loads(text[a:b + 1])
+
+
+def write_script(facts: dict, feature: dict | None, chart_ids: set[str], has_image: set[str],
+                 model: str, log: Log, attempts: int = 3) -> dict:
+    now = datetime.now(TZ)
+    prompt = PROMPT.format(
+        date=now.strftime("%A, %B %-d, %Y"),
+        window=facts["window_start"][:16].replace("T", " ") + " UTC",
+        chart_ids=", ".join(sorted(chart_ids)),
+        facts=compact_facts(facts, feature, has_image),
+    )
+    feedback = ""
+    last_errs: list[str] = []
+    for attempt in range(1, attempts + 1):
+        log(f"script: attempt {attempt} with {model} ({len(prompt) // 1000}k chars of facts)")
+        r = subprocess.run(
+            ["claude", "-p", "--model", model, "--tools", "", "--output-format", "text"],
+            input=prompt + feedback, capture_output=True, text=True, timeout=900,
+        )
+        if r.returncode != 0:
+            last_errs = [f"claude exit {r.returncode}: {r.stderr[-400:]}"]
+            log(f"script: {last_errs[0]}")
+            continue
+        try:
+            script = _extract_json(r.stdout)
+        except ValueError as e:
+            last_errs = [f"unparseable output: {e}"]
+            feedback = "\n\nYour previous answer was not valid JSON. Output only the JSON object."
+            continue
+        last_errs = validate(script, facts, feature, chart_ids, has_image)
+        if not last_errs:
+            log("script: valid")
+            return script
+        log(f"script: {len(last_errs)} problems, retrying: {last_errs[:5]}")
+        feedback = ("\n\nYOUR PREVIOUS DRAFT:\n" + json.dumps(script, ensure_ascii=False)
+                    + "\n\nIT FAILED VALIDATION. Fix exactly these problems and output the full"
+                    " corrected JSON:\n- " + "\n- ".join(last_errs[:40]))
+    raise RuntimeError(f"script failed validation after {attempts} attempts: {last_errs[:10]}")

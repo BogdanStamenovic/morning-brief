@@ -1,0 +1,85 @@
+@font-face { font-family: Inter; src: url("FONTS_DIR/Inter.ttf"); font-weight: 100 900; }
+@font-face { font-family: Oswald; src: url("FONTS_DIR/Oswald.ttf"); font-weight: 200 700; }
+:root {
+  --bg: #0b1020; --panel: #121a30; --line: #1e2740; --fg: #f2f4f8; --muted: #8a93a8;
+  --red: #d7263d; --blue: #4ea1ff; --up: #2fbf71; --down: #e5484d; --gold: #f5b642;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; }
+body { font-family: Inter, sans-serif; color: var(--fg); background: var(--bg); }
+body.overlay { background: transparent; }
+
+/* ---------- full-frame backgrounds ---------- */
+.photo { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.photo-blur { position: absolute; inset: -40px; background-size: cover; background-position: center;
+  filter: blur(36px) brightness(0.45); }
+.photo-fit { position: absolute; inset: 0; background-size: contain; background-repeat: no-repeat;
+  background-position: center; }
+.vignette { position: absolute; inset: 0;
+  background: linear-gradient(to bottom, rgba(0,0,0,.35) 0%, rgba(0,0,0,0) 25%, rgba(0,0,0,0) 55%, rgba(0,0,0,.75) 100%); }
+
+.studio { position: absolute; inset: 0;
+  background: radial-gradient(1200px 700px at 75% 20%, #1b2a55 0%, rgba(11,16,32,0) 70%),
+              radial-gradient(900px 600px at 10% 90%, #3a0d18 0%, rgba(11,16,32,0) 70%), var(--bg); }
+.grid { position: absolute; inset: 0; opacity: .25;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 80px 80px; }
+
+.content { position: absolute; left: 120px; right: 120px; top: 150px; bottom: 250px; }
+.kicker { font-family: Oswald; font-weight: 600; letter-spacing: 6px; color: var(--red);
+  font-size: 34px; text-transform: uppercase; }
+h1.big { font-family: Oswald; font-weight: 700; font-size: 150px; line-height: 1.0;
+  text-transform: uppercase; margin-top: 18px; }
+h2.card { font-family: Oswald; font-weight: 600; font-size: 74px; line-height: 1.08; margin: 14px 0 40px; }
+ul.bullets { list-style: none; }
+ul.bullets li { font-size: 46px; line-height: 1.25; margin: 0 0 26px; padding-left: 52px; position: relative; }
+ul.bullets li::before { content: ""; position: absolute; left: 0; top: 20px; width: 22px; height: 22px;
+  background: var(--red); }
+.date-line { font-size: 44px; color: var(--muted); margin-top: 26px; }
+
+/* market board */
+table.board { width: 100%; border-collapse: collapse; margin-top: 10px; }
+table.board td { font-size: 44px; padding: 14px 18px; border-bottom: 2px solid var(--line); }
+table.board td.l { font-weight: 600; }
+table.board td.v { text-align: right; font-variant-numeric: tabular-nums; }
+table.board td.c { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; width: 230px; }
+.up { color: var(--up); } .down { color: var(--down); }
+.note { font-size: 24px; color: var(--muted); margin-top: 20px; }
+
+/* agent board */
+.agents { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 36px; margin-top: 6px; }
+.agent { background: rgba(18,26,48,.85); border-left: 8px solid var(--blue); padding: 14px 24px; }
+.agent .n { font-family: Oswald; font-size: 38px; font-weight: 600; color: var(--blue); }
+.agent .t { font-size: 29px; line-height: 1.25; margin-top: 4px; }
+
+/* listing */
+.listing { display: flex; gap: 60px; align-items: center; }
+.listing .img { width: 640px; height: 520px; background: #fff center/contain no-repeat; flex: none;
+  border: 6px solid var(--panel); }
+.listing .price { font-family: Oswald; font-size: 120px; font-weight: 700; color: var(--gold); }
+.listing .title { font-size: 44px; line-height: 1.25; margin: 10px 0 24px; }
+.badge { display: inline-block; font-family: Oswald; font-size: 34px; letter-spacing: 2px; padding: 8px 22px;
+  text-transform: uppercase; margin-right: 14px; }
+.badge.warn { background: var(--gold); color: #1a1200; }
+.badge.ok { background: var(--up); color: #00170a; }
+.badge.info { background: var(--panel); color: var(--muted); }
+
+/* ---------- overlay ---------- */
+.bug { position: absolute; top: 44px; left: 60px; display: flex; align-items: stretch; height: 64px; }
+.bug .b1 { background: var(--red); font-family: Oswald; font-weight: 700; font-size: 36px; letter-spacing: 3px;
+  padding: 8px 22px; }
+.bug .b2 { background: rgba(11,16,32,.85); font-family: Oswald; font-size: 32px; letter-spacing: 2px;
+  padding: 10px 22px; color: #cfd6e6; }
+.l3 { position: absolute; left: 60px; right: 60px; bottom: 96px; }
+.l3 .tag { display: inline-block; background: var(--red); font-family: Oswald; font-weight: 600; font-size: 30px;
+  letter-spacing: 4px; padding: 6px 20px; text-transform: uppercase; }
+.l3 .bar { background: rgba(245,247,250,.96); color: #0b1020; padding: 14px 28px 16px; max-width: 1500px; }
+.l3 .t { font-family: Oswald; font-weight: 700; font-size: 52px; line-height: 1.1; text-transform: uppercase; }
+.l3 .s { font-size: 30px; color: #2a3350; margin-top: 4px; }
+.credit { position: absolute; right: 60px; bottom: 112px; font-size: 22px; color: #e8ecf4;
+  background: rgba(0,0,0,.45); padding: 4px 12px; }
+.tickerband { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: #0a0f1d;
+  border-top: 4px solid var(--red); }
+.tickerband .lbl { position: absolute; left: 0; top: 0; bottom: 0; width: 210px; background: var(--red);
+  font-family: Oswald; font-weight: 700; font-size: 32px; letter-spacing: 3px; display: flex; align-items: center;
+  justify-content: center; z-index: 2; }

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "morning-brief"
+version = "0.1.0"
+description = "Produce a daily TV-news-style morning brief (agents overnight, track finds, world news, markets, a featured story) as a narrated video and play it on the projector."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Bogdan Stamenovic" }]
+keywords = ["news", "brief", "tts", "video", "cli"]
+dependencies = [
+  "feedparser>=6",
+  "matplotlib>=3.8",
+  "numpy>=1.26",
+  "pillow>=10",
+  "soundfile>=0.12",
+  "kokoro-onnx>=0.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0,<10", "ruff>=0.6,<1", "mypy>=1.11,<3"]
+
+[project.scripts]
+morning-brief = "morning_brief.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/morning_brief"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,16 @@
+schema: 1
+name: morning-brief
+description: Produce a daily TV-news-style morning brief (agents overnight, track finds, world/Serbia news, markets, a featured story) as a narrated video, post it to Discord and play it on the projector.
+homepage: https://github.com/BogdanStamenovic/morning-brief
+tags: [cli, news, tts, video, projector, python]
+install:
+  platforms: [linux]
+  setup:
+    linux: [./ownbox.sh setup]
+  update:
+    linux: [./ownbox.sh update]
+  remove:
+    linux: [./ownbox.sh remove]
+command:
+  linux: .venv/bin/morning-brief
+skill: skills/morning-brief
