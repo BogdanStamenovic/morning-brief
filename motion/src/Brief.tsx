@@ -48,7 +48,10 @@ const Chrome: React.FC<{plan: Plan; widths: number[]; start: number; hideAt: num
 	const tickIn = enter(f, 10, 16);
 	const out = interpolate(F, [hideAt, hideAt + 12], [1, 0], clamp);
 	if (out <= 0) return null;
-	const clock = fmtClock(plan.clock_start_s + Math.floor(F / plan.fps));
+	// A negative clock_start_s means "recorded": a ticking clock would show the wrong
+	// time whenever the brief is replayed, so show when it was produced instead.
+	const recorded = plan.clock_start_s < 0;
+	const clock = recorded ? `RECORDED ${fmtClock(-plan.clock_start_s - 1).slice(0, 5)}` : fmtClock(plan.clock_start_s + Math.floor(F / plan.fps));
 	const sheen = interpolate(F % 300, [0, 30], [-30, 130], clamp);
 	const cycle = widths.reduce((a, b) => a + b, 0) || 1;
 	let tx = 1700 - f * TICKER_SPEED;
@@ -65,7 +68,7 @@ const Chrome: React.FC<{plan: Plan; widths: number[]; start: number; hideAt: num
 				</div>
 				<div style={{background: 'rgba(11,16,32,.88)', fontFamily: OSWALD, fontSize: 32, letterSpacing: 2, padding: '10px 22px', color: '#cfd6e6'}}>{plan.bug_date}</div>
 				<div style={{background: 'rgba(245,247,250,.95)', fontFamily: OSWALD, fontSize: 32, letterSpacing: 2, padding: '10px 20px', color: C.navy, display: 'flex', alignItems: 'center', gap: 12, fontVariantNumeric: 'tabular-nums'}}>
-					<div style={{width: 12, height: 12, borderRadius: 6, background: C.red, opacity: live ? 1 : 0.3}} />
+					{!recorded && <div style={{width: 12, height: 12, borderRadius: 6, background: C.red, opacity: live ? 1 : 0.3}} />}
 					{clock}
 					<span style={{fontSize: 20, color: '#4a5570', letterSpacing: 2}}>BELGRADE</span>
 				</div>

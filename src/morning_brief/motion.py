@@ -502,8 +502,12 @@ def clock_start(cfg, date: str) -> int:
     """Seconds after midnight (Belgrade) shown by the on-air clock at frame 0: the
     configured `motion_clock_start` (HH:MM), else the time of the render if it is the
     brief's own day, else 08:30 (the scheduled play time)."""
-    hhmm = cfg.values.get("motion_clock_start")
-    if not hhmm:
+    hhmm = cfg.values.get("motion_clock_start", "recorded")
+    if hhmm == "recorded":
+        # Encoded as -(seconds+1): Brief.tsx shows "RECORDED HH:MM" instead of ticking.
+        now = datetime.now(TZ)
+        return -(now.hour * 3600 + now.minute * 60 + 1)
+    if not hhmm or hhmm == "render":
         now = datetime.now(TZ)
         if now.strftime("%Y-%m-%d") == date:
             return now.hour * 3600 + now.minute * 60 + now.second
