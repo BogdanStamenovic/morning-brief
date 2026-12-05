@@ -17,8 +17,9 @@ gather ──► script ──► assets ──► frames ──► render ─�
 | script | `claude -p` (Opus, no tools) writes a shot list from the gathered facts only. A validator checks every shot and feeds the errors back, up to 3 tries. | the gathered facts plus an optional curated feature file |
 | assets | Downloads the publisher's own lead photo (`og:image`, ≥600 px) for news items and listings, and renders a 1-month matplotlib chart per instrument. | the article pages |
 | frames | Each shot gets an HTML background and a transparent overlay (bug, lower third, photo credit), screenshotted by headless Chrome. | `templates/style.css`, bundled OFL fonts |
-| render | Kokoro TTS per shot. Each clip's length is set from its own audio, so voice and picture can't drift. Ken Burns on photos, ffmpeg concat, a synthesized music bed ducked under the voice, an intro sting and stingers, a scrolling ticker. Output is H.264/AAC MP4 at 25 fps. | |
-| deliver | Posts the text version to the agent's Discord channel (every news line links its source), writes `index.html`, and runs `show video` on the projector, retrying until a deadline. | |
+| voice | Every shot is voiced once into `voice/<shot>.wav` (48 kHz) with a manifest, cached by text. The default backend calls the external [`anchor-voice`](https://github.com/BogdanStamenovic/anchor-voice) tool once for the whole script: Chatterbox or Dia, six fixed synthetic roles, a Whisper check and retakes on every line. If anchor-voice is missing, lines fall back to Kokoro. | `speech.py` grammar |
+| render | Animated by default ([Remotion](#the-animated-renderer-renderer-motion-the-default)), with the [`news-sound`](https://github.com/BogdanStamenovic/news-sound) kit. On any failure it falls back to the static ffmpeg renderer: Ken Burns stills plus the procedural bed. Each shot's length comes from its own audio, so voice and picture can't drift. Output is H.264/AAC MP4 at 25 fps. | |
+| deliver | Posts the text version to the agent's Discord channel (every news line links its source) and writes `index.html`. The briefs folder is served tailnet-only on `https://archserver.<tailnet>:8470/`. `play` puts it on the projector. | |
 
 ### The animated renderer (`renderer: "motion"`, the default)
 
@@ -108,12 +109,43 @@ What the validator enforces:
 RMS, shot counts, unsourced news shots (must be 0), voice backends used, and per-stage
 timings.
 
+### Voices and the spoken-text grammar
+
+A shot is either one speaker or a dialogue:
+- **One speaker:** `"speaker"` is `anchor` (lead, female), `coanchor` (male), or a guest voice: `male`, `female`, `guest_male` or `guest_female`.
+- **Dialogue:** `[S1]`/`[S2]` turns plus a `"cast"` map, rendered as one generation so the exchange flows.
+
+The rules the validator enforces:
+
+| Rule | Why |
+|---|---|
+| A guest voice only reads a real quote, verbatim (typography-normalised) in the gathered facts, with `quote_of` set | A second voice must never put invented words in a real person's mouth |
+| A quote shot may show a photo only if it is a feature image whose caption names that person | A test render once put Jensen Huang's photo under Matthew Prince's name |
+| Nonverbals come from Dia's trained tag list only: `(laughs) (chuckle) (clears throat) (sighs) (gasps) (sniffs) (inhales) (exhales) (groans) (coughs)` | Any other parenthetical would be read aloud as a stage direction |
+| No digits in spoken text | Dia read "256-bit" as "256-spec" |
+| Quote shots are labelled "Quote read by AI voice" on screen | So nobody takes the voice for the real person |
+
+Voice measurements on the 2026-12-05 script (43 lines, about 7.5 min of audio):
+
+| Engine | WER | UTMOS | Role held (speaker embedding + pitch) | Wall time |
+|---|---|---|---|---|
+| Chatterbox (default) | 0.042 | 4.45 | 38/38 single-voice lines | about 28 min |
+| Dia 1.6B | 0.045 | 3.43 | 19/38; the female anchor drifted to 85–127 Hz on some lines | about 35 min of clean run, plus re-rolls |
+| Kokoro (fallback) | 0.00 | 4.50 | n/a | about 2 min on CPU |
+
+He found Kokoro "not natural, no emphasis" and Dia2 "robotic". UTMOS ranks flat speech
+high, so it is a screen for broken audio, not a verdict on naturalness.
+
 ### Featured story
 
 If `~/.local/share/morning-brief/features/YYYY-MM-DD.json` exists, it is the featured story.
 It holds `title`, `facts[{text, source}]`, `serbia_facts`, `disputed`, and
-`images[{url, page, credit}]`. The writer may only use those facts. Without such a file,
-the writer picks the lead from the day's news.
+`images[{url, page, credit, caption}]`. The writer may only use those facts. Without such a
+file, the writer picks the lead from the day's news.
+
+`probes[{url, label, into}]` are checked live at build time. Each becomes a timestamped
+fact sourced to that URL: "Our own check at 05:47: … returned HTTP 503". That is how
+the 2026-12-05 brief followed the esDnevnik outage.
 
 ## Install
 
@@ -156,7 +188,10 @@ defaults are in `config.py`. Useful keys:
 
 | Key | Default | Notes |
 |---|---|---|
-| `voice_backend` | `kokoro` | `kokoro`, `cvoice` (a local cloned voice), or `espeak` |
+| `voice_backend` | `kokoro` | `anchor` (the external anchor-voice tool), `kokoro`, `cvoice`, or `espeak`. archserver's config sets `anchor` |
+| `anchor_engine` / `anchor_voice` | `dia` / `anchor` | archserver's config uses `chatterbox` / `default`, because Dia does not hold roles yet |
+| `renderer` | `motion` | `motion` (animated) or `ffmpeg` (static) |
+| `motion_clock_start` | `recorded` | `recorded` shows "RECORDED HH:MM"; `HH:MM` or `render` shows a ticking clock |
 | `kokoro_voice` | `af_heart` | any Kokoro voice id |
 | `cvoice_profile` | `bogdan-stamenovic` | used only with `cvoice` |
 | `script_model` | `opus` | the model for `claude -p` |
@@ -168,21 +203,29 @@ otherwise to `~/.local/share/morning-brief/briefs/`. Root had 1.4 GB free on 202
 
 ### Schedule
 
-There are two daily `wake` tasks on archserver:
+`morning-brief schedule` creates a daily `wake` task, `mb-run`. It runs at 06:45
+Europe/Belgrade and executes `morning-brief run --no-play`, posting to Discord when
+done. A voiced, animated build takes about an hour:
 
-| Task | When | What it does |
-|---|---|---|
-| `mb-run` | 07:30 Europe/Belgrade | runs `morning-brief run --no-play` and posts the text version when it is ready |
-| `mb-play` | 08:30 Europe/Belgrade | runs `morning-brief play --wait-until 08:58` |
+| Stage | Time |
+|---|---|
+| Script | about 5 min |
+| Voice | about 28–35 min |
+| Render | about 6–13 min |
 
-Splitting generation from playback keeps the projector quiet while he may still be asleep.
+Projector auto-play is opt-in: `morning-brief schedule --play-at 08:30` adds `mb-play`.
+`setup` schedules `mb-run` only if it does not already exist, so a time he chose survives
+a reinstall.
 
 ## Limitations
 
-- **The anchor is synthetic.** It is Kokoro, not a person, and it is English-only in
-  practice: Serbian names like Čačak are pronounced approximately.
-- **The music is procedural** additive synthesis: serviceable, plainly not a composer's
-  work.
+- **Every voice is synthetic** and English-first. Serbian names like Čačak are pronounced
+  approximately.
+- **Dia does not hold its roles yet**, so the default engine is Chatterbox. Measured
+  numbers are under Voices.
+- **The sound kit sounds like a good library cue, not a commissioned package.** MusicGen
+  tops out at 16 kHz, and the bed is a 24 s section looped. The weights are CC-BY-NC, so
+  the kit is for private use only. The static fallback renderer uses procedural sounds.
 - **Photos are publishers' lead images.** Some are generic stock pictures that the
   publisher chose. A Getty/AFP photo is shown with its credit, but this tool is for
   private viewing only.
@@ -195,12 +238,17 @@ Splitting generation from playback keeps the projector quiet while he may still 
 - **Markets come from Yahoo's unofficial chart API.** Yahoo sometimes skips a day for 24/7
   assets, so changes are always quoted "since <date> close", never as "overnight". Stooq
   sits behind a proof-of-work wall and is not used.
-- **The video does not go to Discord.** At 50–100 MB it is over the bot upload limit;
-  Discord gets the text version and the local path.
-- **The box schedule is a hard dependency.** If archserver is off at 07:30, there is no
-  brief (see the report for the post-2026-12-09 poweroff plan).
-- **A run takes about 15 minutes, almost all of it on the CPU**: voice synthesis and the
-  1080p Ken Burns encode.
+- **Only a clip goes to Discord.** At 80–100 MB the full video is over the 10 MB bot
+  upload limit on this server, so Discord gets a 95 s 720p clip, the tailnet link and the
+  text version.
+- **The box schedule is a hard dependency.** If archserver is off at 06:45, there is no
+  brief. From 2026-12-10 the box powers off at 09:02 and wakes only at 09:00, so it needs
+  an extra WOL around 06:30. That is his or the operator's call.
+- **A run takes about an hour** and holds the GPU for about 30 of those minutes.
+  - **Wall time:** Chatterbox about 28 min, Dia about 35 min.
+  - **Contention:** another GPU user at 06:45 delays the voice stage behind the shared lock
+    `/tmp/morning-brief-gpu.lock`.
+  - **Calendar:** wake repeats every 86,400 s, so the schedule shifts an hour at a DST change.
 - **The animated render is CPU-bound and shares the box.** Measured on the 2026-12-05
   data (586 s of video, 14,655 frames, concurrency 8): 520 s wall time with load around
   11, about 28 frames/s, 105 MB. With MusicGen and Dia jobs running alongside, the same
