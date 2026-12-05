@@ -356,7 +356,7 @@ const FeaturedStrap: React.FC<{title: string | null; f: number}> = ({title, f}) 
 				<div style={{width: 14, height: 14, borderRadius: 7, background: C.red, opacity: pulse}} />
 				FEATURED
 			</div>
-			{title && <div style={{background: 'rgba(11,16,32,.85)', color: C.fg, fontSize: 28, letterSpacing: 2, padding: '14px 20px', maxWidth: 760, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{title.toUpperCase()}</div>}
+			{title && <div style={{background: 'rgba(11,16,32,.85)', color: C.fg, fontSize: 28, letterSpacing: 2, padding: '14px 20px', maxWidth: 620, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{title.toUpperCase()}</div>}
 		</div>
 	);
 };
