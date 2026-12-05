@@ -253,7 +253,9 @@ def gather_all(cfg: Settings, since: float, log: Log) -> dict:
         "agents": agents["agents"],
         "git": gather_git(cfg, since, log),
         "track": gather_track(cfg, log),
-        "news": gather_news(max(since, now - 30 * 3600), log),
+        # News is "the last day" whatever the agents window is: a second brief on the
+        # same morning must not shrink the world to the hour since the first one.
+        "news": gather_news(max(min(since, now - 26 * 3600), now - 30 * 3600), log),
         "markets": gather_markets(log),
         "errors": {"agents": agents["errors"]},
     }

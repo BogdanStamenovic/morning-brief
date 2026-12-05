@@ -73,6 +73,9 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
         since = time.time() - since_hours * 3600
     else:
         since = max(state.get("last_window_end", 0), time.time() - max_h * 3600)
+        # Rebuilding a day (--fresh) covers the same window as that day's first build.
+        since = state.get("windows", {}).get(date, since)
+    state.setdefault("windows", {}).setdefault(date, since)
     log(f"brief {date}: window since "
         f"{datetime.fromtimestamp(since, TZ).strftime('%Y-%m-%d %H:%M')} -> {out}")
     if dry_run:
