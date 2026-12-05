@@ -15,13 +15,14 @@ from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from .speech import GUESTS, HOSTS, SPEAKERS, bad_parentheticals, nonverbals_in, plain, turns
+
 Log = Callable[[str], None]
 TZ = ZoneInfo("Europe/Belgrade")
 
 SEGMENTS = ["open", "agents", "track", "feature", "serbia", "world", "economy", "tech",
             "markets", "close"]
 NEWS_SEGMENTS = {"feature", "serbia", "world", "economy", "tech"}
-SPEAKERS = {"anchor", "male", "female", "guest_male", "guest_female"}
 VISUAL_TYPES = {"photo", "feature_image", "chart", "board", "card", "title", "agents", "listing"}
 
 PROMPT = """You are the head writer of a TV morning news show made for one person: Bogdan,
@@ -76,15 +77,25 @@ VISUALS (pick the most fitting for each shot)
 - {{"type":"card","heading":"...","bullets":["...","..."]}}  text card, bullets <= 60 chars
 - {{"type":"title"}}                        segment title card (good first shot)
 
-SPEAKERS (this show has more than one voice; use it to make it lively)
-- Default speaker is the anchor. A shot may set "speaker": "male" | "female" |
-  "guest_male" | "guest_female" and "quote_of": "Name, role" to have a second voice READ
-  A REAL QUOTE. The `say` of a quote shot must be the person's exact words, copied
-  verbatim from the facts (feature facts or news summaries); the anchor introduces the
-  quote in the shot before ("Cloudflare's chief put it bluntly."). Pick the voice that
-  matches the person. Use 2 to 5 quote shots per show where real quotes exist.
-- "Interview" style: alternate anchor question shots and quote shots from the same
-  person. The guest's lines are still only verbatim quotes. Never invent their words.
+VOICES AND PERFORMANCE (the voice engine is Nari Dia: make it sound like real TV)
+- Roles: "anchor" (lead host, default), "coanchor" (second host, male), and guest
+  voices "male" | "female" | "guest_male" | "guest_female" for READING REAL QUOTES.
+- Single-voice shot: set "speaker". A guest-voice shot needs "quote_of": "Name, role",
+  and its `say` must be the person's exact words, verbatim from the facts.
+- Dialogue shot (makes it flow like a real studio): write `say` with [S1] and [S2]
+  turns in ONE shot and set "cast": {{"S1": "anchor", "S2": "coanchor"}} (or a guest
+  role). Use it for anchor/co-anchor hand-offs and banter, and for "interviews" where S2
+  is a guest whose turns are ONLY verbatim quotes (then set "quote_of" too). Add
+  "cast_names": {{"S1": "Anchor", "S2": "Matthew Prince"}} for the transcript. Each
+  turn is 1 or 2 sentences. Use 3 to 6 dialogue shots per show, spread across segments.
+- Nonverbals, sparingly (about 6 to 10 per show, never inside a quote): exactly one of
+  (laughs) (chuckles) (clears throat) (sighs) (gasps) (sniffs) (inhales) (exhales)
+  (groans) (coughs), placed where a human host would really do it. Example:
+  "And the NSA's own guidance flags these curves... wow. (clears throat) That is bad."
+  Any other text in parentheses is forbidden (it would be read aloud).
+- Reactions and banter are personality, not facts: never let them add or change a fact.
+- Pick the guest voice that matches the person. Use 2 to 5 quote moments where real
+  quotes exist; the anchor sets each one up.
 
 Each shot also has `lower_third`: {{"title": "<= 48 chars", "sub": "<= 80 chars"}}.
 Also give `ticker`: 8 to 14 short headline strings (<= 70 chars) for the crawl.
@@ -158,6 +169,7 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
     if ids != SEGMENTS:
         errs.append(f"segment order must be {SEGMENTS}, got {ids}")
     words = 0
+    n_nonverbal = 0
     for s in segs:
         shots = s.get("shots") or []
         if not shots:
@@ -169,7 +181,10 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
                 errs.append(f"{where}: empty say")
             if "http" in say or "*" in say:
                 errs.append(f"{where}: say contains a URL or markdown")
-            words += len(say.split())
+            words += len(plain(say).split())
+            for bad in bad_parentheticals(say):
+                errs.append(f"{where}: forbidden parenthetical ({bad})")
+            n_nonverbal += len(nonverbals_in(say))
             v = sh.get("visual") or {}
             t = v.get("type")
             if t not in VISUAL_TYPES:
@@ -185,16 +200,7 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
                 errs.append(f"{where}: unknown listing {v.get('id')!r}")
             elif t == "agents" and not v.get("rows"):
                 errs.append(f"{where}: agents board without rows")
-            spk = sh.get("speaker", "anchor")
-            if spk not in SPEAKERS:
-                errs.append(f"{where}: unknown speaker {spk!r}")
-            if sh.get("quote_of"):
-                if spk == "anchor":
-                    errs.append(f"{where}: quote shot must use a non-anchor speaker")
-                if _norm(say) not in corpus:
-                    errs.append(f"{where}: quote is not verbatim in the facts: {say[:60]!r}")
-            elif spk != "anchor":
-                errs.append(f"{where}: non-anchor speaker without quote_of")
+            errs.extend(_check_voices(sh, say, where, corpus))
             if s.get("id") in NEWS_SEGMENTS:
                 srcs = sh.get("sources") or []
                 if not srcs:
@@ -204,8 +210,48 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
                         errs.append(f"{where}: unknown source {src!r}")
     if not 800 <= words <= 1400:
         errs.append(f"total spoken words {words}, need 900-1250")
+    if n_nonverbal > 14:
+        errs.append(f"{n_nonverbal} nonverbals; keep it to about 6-10")
     if not script.get("ticker"):
         errs.append("missing ticker")
+    return errs
+
+
+def _check_voices(sh: dict, say: str, where: str, corpus: str) -> list[str]:
+    errs: list[str] = []
+    tt = turns(say)
+    cast = sh.get("cast")
+    if tt or cast:
+        if not tt:
+            return [f"{where}: cast given but no [S1]/[S2] turns in say"]
+        if not isinstance(cast, dict) or not {t for t, _ in tt} <= set(cast):
+            return [f"{where}: dialogue needs cast for every turn tag"]
+        if plain(say.split("[S")[0]).strip():
+            errs.append(f"{where}: text before the first [S1]/[S2] tag")
+        for tag, chunk in tt:
+            role = cast[tag]
+            if role not in SPEAKERS:
+                errs.append(f"{where}: unknown role {role!r} for {tag}")
+            elif role in GUESTS:
+                if not sh.get("quote_of"):
+                    errs.append(f"{where}: guest turn without quote_of")
+                if nonverbals_in(chunk):
+                    errs.append(f"{where}: nonverbal inside a quote")
+                if _norm(plain(chunk)) not in corpus:
+                    errs.append(f"{where}: {tag} quote not verbatim in facts: {chunk[:60]!r}")
+        return errs
+    spk = sh.get("speaker", "anchor")
+    if spk not in SPEAKERS:
+        errs.append(f"{where}: unknown speaker {spk!r}")
+    elif spk in GUESTS:
+        if not sh.get("quote_of"):
+            errs.append(f"{where}: guest voice without quote_of")
+        if nonverbals_in(say):
+            errs.append(f"{where}: nonverbal inside a quote")
+        if _norm(plain(say)) not in corpus:
+            errs.append(f"{where}: quote is not verbatim in the facts: {say[:60]!r}")
+    elif sh.get("quote_of") and spk in HOSTS:
+        errs.append(f"{where}: quote shot must use a guest voice")
     return errs
 
 

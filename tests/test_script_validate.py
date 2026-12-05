@@ -68,4 +68,44 @@ def test_invented_quote_fails():
 def test_quote_needs_non_anchor_voice():
     s = _quote_script("Do not ignore this.", speaker="anchor")
     errs = script.validate(s, _facts(), FEATURE, set(), set())
-    assert any("non-anchor" in e for e in errs)
+    assert any("guest voice" in e for e in errs)
+
+
+def _set_shot(s, **kw):
+    s["segments"][3]["shots"][0].update(kw)
+    return s
+
+
+def test_dialogue_with_verbatim_guest_passes():
+    s = _set_shot(_script(), say="[S1] What did he say? (sighs) [S2] Do not ignore this.",
+                  cast={"S1": "anchor", "S2": "guest_male"}, quote_of="Matthew Prince")
+    errs = script.validate(s, _facts(), FEATURE, set(), set())
+    assert not any("S2" in e or "dialogue" in e or "quote" in e for e in errs), errs
+
+
+def test_dialogue_guest_invented_and_missing_cast_fail():
+    s = _set_shot(_script(), say="[S1] Hi. [S2] I made this up.",
+                  cast={"S1": "anchor", "S2": "guest_male"}, quote_of="Matthew Prince")
+    assert any("not verbatim" in e for e in script.validate(s, _facts(), FEATURE, set(), set()))
+    s = _set_shot(_script(), say="[S1] Hi. [S2] Hello.", cast={"S1": "anchor"})
+    assert any("cast for every" in e for e in script.validate(s, _facts(), FEATURE, set(), set()))
+
+
+def test_host_banter_and_nonverbals():
+    s = _set_shot(_script(), say="[S1] Wow. (clears throat) That is bad. [S2] (laughs) Indeed.",
+                  cast={"S1": "anchor", "S2": "coanchor"})
+    assert not any("S1" in e or "S2" in e or "parenthetical" in e
+                   for e in script.validate(s, _facts(), FEATURE, set(), set()))
+    s = _set_shot(_script(), say="Markets fell (pause for effect) sharply.")
+    assert any("forbidden parenthetical" in e
+               for e in script.validate(s, _facts(), FEATURE, set(), set()))
+
+
+def test_speech_helpers():
+    from morning_brief import speech
+    t = "[S1] Wow. (clears throat) Bad. [S2] Do not ignore this."
+    assert speech.turns(t) == [("S1", "Wow. (clears throat) Bad."), ("S2", "Do not ignore this.")]
+    assert speech.plain(t) == "Wow. Bad. Do not ignore this."
+    shot = {"say": t, "cast": {"S1": "anchor", "S2": "guest_male"},
+            "cast_names": {"S1": "Anchor", "S2": "Matthew Prince"}}
+    assert speech.readable(shot) == "Anchor: Wow. Bad. / Matthew Prince: Do not ignore this."

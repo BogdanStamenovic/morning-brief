@@ -88,12 +88,33 @@ class Voice:
 
 
 # Kokoro stand-ins per speaker, used when anchor-voice is absent or misses a line.
-KOKORO_SPEAKERS = {"male": "am_michael", "female": "bf_emma", "guest_male": "bm_george",
-                   "guest_female": "af_bella"}
+KOKORO_SPEAKERS = {"coanchor": "am_adam", "male": "am_michael", "female": "bf_emma",
+                   "guest_male": "bm_george", "guest_female": "af_bella"}
 
 
 def _spk(item: tuple) -> str:
     return item[2] if len(item) > 2 and item[2] else "anchor"
+
+
+def _cast(item: tuple) -> dict | None:
+    return item[3] if len(item) > 3 and item[3] else None
+
+
+def _fallback(v: "Voice", text: str, speaker: str, cast: dict | None) -> np.ndarray:
+    """Per-line backends cannot do nonverbals or one-pass dialogue: drop the
+    nonverbals, and speak each [S1]/[S2] turn in its role's voice with a short gap."""
+    from .speech import strip_nonverbals, turns
+
+    tt = turns(text)
+    if not tt:
+        return v.say(strip_nonverbals(text), speaker)
+    gap = np.zeros(int(0.22 * SR), np.float32)
+    parts: list[np.ndarray] = []
+    for tag, chunk in tt:
+        clean = strip_nonverbals(chunk)
+        if clean:
+            parts += [v.say(clean, (cast or {}).get(tag, "anchor")), gap]
+    return np.concatenate(parts[:-1]) if parts else v.say(strip_nonverbals(text), speaker)
 
 
 def _anchor_batch(cfg: Settings, items: list[tuple[str, str]], workdir: Path, log: Log
@@ -109,8 +130,8 @@ def _anchor_batch(cfg: Settings, items: list[tuple[str, str]], workdir: Path, lo
         return {}
     workdir.mkdir(parents=True, exist_ok=True)
     src = workdir / "shots.json"
-    src.write_text(json.dumps([{"id": it[0], "text": it[1], "speaker": _spk(it)} for it in items],
-                              ensure_ascii=False))
+    src.write_text(json.dumps([{"id": it[0], "text": it[1], "speaker": _spk(it),
+                                "cast": _cast(it)} for it in items], ensure_ascii=False))
     out = workdir / "anchor"
     cmd = [exe, "batch", "--engine", cfg["anchor_engine"], "--voice", cfg["anchor_voice"],
            "--in", str(src), "--out", str(out)]
@@ -142,11 +163,12 @@ def synth_all(cfg: Settings, items: list[tuple[str, str]], voice_dir: Path, log:
 
     voice_dir.mkdir(parents=True, exist_ok=True)
     man_path = voice_dir / "manifest.json"
-    want = {it[0]: (it[1], _spk(it)) for it in items}
+    want = {it[0]: (it[1], _spk(it), _cast(it)) for it in items}
     if man_path.exists():
         man = json.loads(man_path.read_text())
         if all(i in man and man[i].get("text") == t and man[i].get("speaker", "anchor") == sp
-               and Path(man[i]["path"]).exists() for i, (t, sp) in want.items()):
+               and man[i].get("cast") == c and Path(man[i]["path"]).exists()
+               for i, (t, sp, c) in want.items()):
             log(f"voice: reusing {len(man)} cached lines")
             return man
     got: dict[str, tuple[np.ndarray, str]] = {}
@@ -157,7 +179,7 @@ def synth_all(cfg: Settings, items: list[tuple[str, str]], voice_dir: Path, log:
     for it in items:
         i, t = it[0], it[1]
         if i not in got:
-            x = v.say(t, _spk(it))
+            x = _fallback(v, t, _spk(it), _cast(it))
             got[i] = (x, next(iter(v.last_backend)) if hasattr(v, "last_backend") else "fallback")
     man = {}
     for it in items:
@@ -166,7 +188,7 @@ def synth_all(cfg: Settings, items: list[tuple[str, str]], voice_dir: Path, log:
         p = voice_dir / f"{i}.wav"
         sf.write(str(p), x, SR)
         man[i] = {"path": str(p), "duration_s": round(len(x) / SR, 3), "backend": backend,
-                  "text": t, "speaker": _spk(it)}
+                  "text": t, "speaker": _spk(it), "cast": _cast(it)}
     man_path.write_text(json.dumps(man, ensure_ascii=False, indent=1))
     counts: dict[str, int] = {}
     for m in man.values():

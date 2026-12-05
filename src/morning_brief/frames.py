@@ -124,7 +124,8 @@ def build_frames(script: dict, ctx: dict, outdir: Path, log: Log) -> list[dict]:
                          "bg": outdir / f"{sid}_bg.png", "ov": outdir / f"{sid}_ov.png",
                          "bg_html": bg_html, "ov_html": overlay_html(shot, seg, ctx),
                          "ken_burns": kb, "say": shot["say"],
-                         "speaker": shot.get("speaker", "anchor"), "quote_of": shot.get("quote_of")})
+                         "speaker": shot.get("speaker", "anchor"), "quote_of": shot.get("quote_of"),
+                         "cast": shot.get("cast")})
 
     def work(j: dict) -> None:
         render_html(j["bg_html"], j["bg"])

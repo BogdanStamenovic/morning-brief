@@ -12,6 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .speech import readable
+
 Log = Callable[[str], None]
 TZ = ZoneInfo("Europe/Belgrade")
 LIMIT = 1900
@@ -34,7 +36,7 @@ def text_version(script: dict, news_by_id: dict, header: str) -> list[str]:
         lines = [f"**{seg['title']}**"]
         urls: list[str] = []
         for sh in seg["shots"]:
-            lines.append(f"- {sh['say']}")
+            lines.append(f"- {readable(sh)}")
             for u in _source_urls(sh, news_by_id):
                 if u not in urls:
                     urls.append(u)
@@ -92,7 +94,7 @@ def html_page(script: dict, news_by_id: dict, video_name: str, title: str) -> st
         for sh in seg["shots"]:
             links = " ".join(f"<a href='{html.escape(u)}'>[source]</a>"
                              for u in _source_urls(sh, news_by_id))
-            parts.append(f"<p>{html.escape(sh['say'])} <small>{links}</small></p>")
+            parts.append(f"<p>{html.escape(readable(sh))} <small>{links}</small></p>")
     parts.append("</body></html>")
     return "".join(parts)
 
