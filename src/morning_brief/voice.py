@@ -15,15 +15,16 @@ import soundfile as sf
 
 from .config import Settings
 
-SR = 24000
+SR = 48000  # pipeline rate: keeps 44.1 kHz voices (Dia) intact; final AAC is 48 kHz
 Log = Callable[[str], None]
 
 
 def _resample(x: np.ndarray, sr: int) -> np.ndarray:
     if sr == SR:
         return x.astype(np.float32)
-    n = int(len(x) * SR / sr)
-    return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
+    import soxr  # band-limited; linear interpolation smears 44.1 -> 48 kHz
+
+    return soxr.resample(x.astype(np.float32), sr, SR, quality="HQ").astype(np.float32)
 
 
 def _read(path: Path) -> np.ndarray:
@@ -156,7 +157,7 @@ def _anchor_batch(cfg: Settings, items: list[tuple[str, str]], workdir: Path, lo
 
 def synth_all(cfg: Settings, items: list[tuple[str, str]], voice_dir: Path, log: Log
               ) -> dict[str, dict]:
-    """Synthesise every (id, text) once into voice_dir/<id>.wav (24 kHz mono) and
+    """Synthesise every (id, text) once into voice_dir/<id>.wav (48 kHz mono) and
     return {id: {"path", "duration_s", "backend"}}. Cached: an existing manifest whose
     texts match is reused."""
     import json
