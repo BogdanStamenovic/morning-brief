@@ -56,7 +56,7 @@ def _build_parser() -> argparse.ArgumentParser:
     po.add_argument("date", nargs="?")
 
     sc = sub.add_parser("schedule", help="create/replace the daily wake tasks (mb-run, mb-play)")
-    sc.add_argument("--run-at", default="06:45", help="HH:MM Europe/Belgrade to build (default 06:45: a Dia-voiced build takes ~1 h)")
+    sc.add_argument("--run-at", default="06:45", help="HH:MM Europe/Belgrade to build (default 06:45: a build takes ~1 h)")
     sc.add_argument("--play-at", default=None,
                     help="HH:MM to auto-play on the projector (default: none; he plays it on request)")
     sc.add_argument("--play-until", default=None,
@@ -151,15 +151,22 @@ def _schedule(args, log) -> int:
     # wake runs tasks with a bare environment: claude, show, hotline-say need PATH.
     path = "PATH=$HOME/.local/bin:$HOME/.claude/bin:/usr/local/bin:/usr/bin:$PATH"
     log_file = Path.home() / ".local/state/morning-brief.log"
+    # wake fires tasks one at a time (wake server.py run_once), so a task that runs for an
+    # hour stalls every other wake task on the box: govvpn-watch went silent 06:38-07:45 and
+    # 09:59-12:01 on 12-06/07 and the VPN idled out. Detach with setsid and bound the run with
+    # timeout ourselves; the outcome is in the log file, not in wake's status.
+    def detached(cmd: str, secs: int) -> str:
+        return (f"setsid -f sh -c '{path} timeout {secs} {exe} {cmd} >> {log_file} 2>&1' "
+                "< /dev/null > /dev/null 2>&1")
+
     tasks: list = [
-        ("mb-run", args.run_at, f"{path} {exe} run --no-play >> {log_file} 2>&1", 5400),
+        ("mb-run", args.run_at, detached("run --no-play", 5400), 60),
     ]
     if args.play_at or args.off:
         at = args.play_at or "10:00"
         hh, mm = map(int, at.split(":"))
         until = args.play_until or f"{min(hh + 2, 23):02d}:{mm:02d}"
-        tasks.append(("mb-play", at,
-                      f"{path} {exe} play --auto --wait-until {until} >> {log_file} 2>&1", 3 * 3600))
+        tasks.append(("mb-play", at, detached(f"play --auto --wait-until {until}", 3 * 3600), 60))
     rc = 0
     for tid, at, cmd, timeout in tasks:
         if tid in have and not args.dry_run:
