@@ -166,7 +166,10 @@ def _schedule(args, log) -> int:
         at = args.play_at or "10:00"
         hh, mm = map(int, at.split(":"))
         until = args.play_until or f"{min(hh + 2, 23):02d}:{mm:02d}"
-        tasks.append(("mb-play", at, detached(f"play --auto --wait-until {until}", 3 * 3600), 60))
+        uh, um = map(int, until.split(":"))
+        # The wait window plus an hour for the video itself to play out.
+        secs = max(0, (uh * 60 + um) - (hh * 60 + mm)) * 60 + 3600
+        tasks.append(("mb-play", at, detached(f"play --auto --wait-until {until}", secs), 60))
     rc = 0
     for tid, at, cmd, timeout in tasks:
         if tid in have and not args.dry_run:
