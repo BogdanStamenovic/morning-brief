@@ -77,8 +77,8 @@ HARD RULES
   bit", "December third", "twenty twenty-seven"). Spell tricky names phonetically only
   if needed. No markdown, no emoji, no URLs
   in `say`. Serbian names keep their diacritics (Čačak).
-- Length follows the news: 900 to 1250 spoken words (6 to 8 minutes) on a full day,
-  as little as 450 on a slow one (weekends, holidays). Never pad. Each shot's `say` is
+- Length follows the news: 800 to 1100 spoken words (about 5 to 7 minutes) on a full
+  day, as little as 450 on a slow one (weekends, holidays). Never pad. Each shot's `say` is
   1 to 3 sentences (10 to 60 words).
 - NEVER REPEAT YESTERDAY. `since_yesterday` in the facts holds every line of the previous
   brief. He watched it. A story already told gets at most one short "update" shot, and only
