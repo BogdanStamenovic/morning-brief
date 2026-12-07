@@ -22,7 +22,7 @@ from pathlib import Path
 
 import feedparser
 
-from .config import FEEDS, MARKETS, USER_AGENT, Settings, read_env_file
+from .config import FEEDS, MARKETS, SECTION_WINDOW_DAYS, USER_AGENT, Settings, read_env_file
 
 Log = Callable[[str], None]
 DISCORD_EPOCH_MS = 1420070400000
@@ -158,7 +158,10 @@ def gather_track(cfg: Settings, log: Log) -> dict:
 def gather_news(since: float, log: Log, per_feed: int = 12) -> dict:
     items: list[dict] = []
     errors: list[str] = []
+    base_since = since
     for section, feeds in FEEDS.items():
+        days = SECTION_WINDOW_DAYS.get(section)
+        since = min(base_since, time.time() - days * 86400) if days else base_since
         for name, url in feeds:
             try:
                 parsed = feedparser.parse(http_get(url))

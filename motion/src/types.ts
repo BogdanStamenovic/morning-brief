@@ -30,6 +30,7 @@ export type ShotItem = {
 	seg_index: number;
 	shot_index: number;
 	featured: boolean;
+	accent?: string | null;
 	last: boolean;
 	audio: string;
 	speech: [number, number];
@@ -48,7 +49,7 @@ export type ShotItem = {
 export type Turn = {tag: string; role: string; guest: boolean; name: string; text: string; from: number; to: number};
 
 export type OpenItem = {kind: 'open'; from: number; frames: number; slam: number};
-export type BumperItem = {kind: 'bumper'; from: number; frames: number; title: string; seg: string; featured: boolean; index: number};
+export type BumperItem = {kind: 'bumper'; from: number; frames: number; title: string; seg: string; featured: boolean; index: number; accent?: string | null};
 export type Item = ShotItem | OpenItem | BumperItem;
 
 export type Sound = {src: string; frames: number; marks: Record<string, number>};

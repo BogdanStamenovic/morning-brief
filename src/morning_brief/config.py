@@ -40,6 +40,39 @@ FEEDS: dict[str, list[tuple[str, str]]] = {
         ("Vreme", "https://www.vreme.com/feed/"),
         ("Balkan Insight", "https://balkaninsight.com/feed/"),
     ],
+    # Desk feeds (show.DESKS). Checked live 2026-12-07; items in the last 3 days in brackets.
+    "robotics": [
+        ("IEEE Spectrum Robotics", "https://spectrum.ieee.org/feeds/topic/robotics.rss"),  # [1]
+        ("The Robot Report", "https://www.therobotreport.com/feed/"),  # [3]
+        ("arXiv cs.RO", "https://rss.arxiv.org/rss/cs.RO"),  # empty at weekends
+    ],
+    "security": [
+        ("BleepingComputer", "https://www.bleepingcomputer.com/feed/"),  # [15]
+        ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),  # [14]
+        ("Krebs on Security", "https://krebsonsecurity.com/feed/"),
+        ("Schneier on Security", "https://www.schneier.com/feed/atom/"),  # [2]
+    ],
+    "brain": [
+        ("ScienceDaily Mind & Brain", "https://www.sciencedaily.com/rss/mind_brain.xml"),  # [4]
+        ("The Transmitter", "https://www.thetransmitter.org/feed/"),  # [2]
+        ("Quanta Magazine", "https://api.quantamagazine.org/feed/"),  # [1]
+    ],
+    "bio": [
+        ("ScienceDaily Genetics", "https://www.sciencedaily.com/rss/plants_animals/genetics.xml"),
+        ("Nature", "https://www.nature.com/nature.rss"),
+    ],
+    "design": [
+        ("Dezeen", "https://www.dezeen.com/feed/"),  # [15]
+        ("Core77", "https://www.core77.com/blog/rss.xml"),
+    ],
+    "builder": [
+        ("Hackaday", "https://hackaday.com/blog/feed/"),  # [7]
+    ],
+}
+# Desk sections publish slowly (Quanta weekly, arXiv not at weekends), so they look back
+# further; the continuity check still stops a story from running twice.
+SECTION_WINDOW_DAYS: dict[str, float] = {
+    "robotics": 4, "security": 2, "brain": 5, "bio": 5, "design": 3, "builder": 3,
 }
 
 # Yahoo chart API symbols. Stooq was tried first: it sits behind a JS proof-of-work

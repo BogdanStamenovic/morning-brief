@@ -294,7 +294,13 @@ const DualPlates: React.FC<{item: ShotItem; f: number}> = ({item, f}) => {
 
 // ------------------------------------------------------------------ overlays
 
-export const LowerThird: React.FC<{tag: string; title: string; sub: string; f: number; dur: number; featured: boolean}> = ({tag, title, sub, f, dur, featured}) => {
+const isLight = (hex?: string | null) => {
+	if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return false;
+	const n = parseInt(hex.slice(1), 16);
+	return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150;
+};
+
+export const LowerThird: React.FC<{tag: string; title: string; sub: string; f: number; dur: number; featured: boolean; accent?: string | null}> = ({tag, title, sub, f, dur, featured, accent}) => {
 	const outEnd = dur - 4;
 	const tagIn = enter(f, L3_IN, 9);
 	const tagV = (enter(f, L3_IN, 9) - enter(f - 1, L3_IN, 9)) * 500;
@@ -310,8 +316,8 @@ export const LowerThird: React.FC<{tag: string; title: string; sub: string; f: n
 				<div
 					style={{
 						display: 'inline-block',
-						background: featured ? C.gold : C.red,
-						color: featured ? '#1a1000' : '#fff',
+						background: accent || (featured ? C.gold : C.red),
+						color: featured || isLight(accent) ? '#1a1000' : '#fff',
 						fontFamily: OSWALD,
 						fontWeight: 600,
 						fontSize: 30,
@@ -326,7 +332,7 @@ export const LowerThird: React.FC<{tag: string; title: string; sub: string; f: n
 				</div>
 			</div>
 			<div style={{position: 'relative', maxWidth: 1500, minWidth: 900, width: 'fit-content', clipPath: `inset(0 ${(1 - barIn) * 100}% 0 0)`}}>
-				<div style={{background: 'rgba(245,247,250,.97)', padding: '14px 28px 16px', borderLeft: `10px solid ${featured ? C.gold : C.red}`, boxShadow: '0 20px 40px rgba(0,0,0,.35)'}}>
+				<div style={{background: 'rgba(245,247,250,.97)', padding: '14px 28px 16px', borderLeft: `10px solid ${accent || (featured ? C.gold : C.red)}`, boxShadow: '0 20px 40px rgba(0,0,0,.35)'}}>
 					<div style={{overflow: 'hidden'}}>
 						<div style={{fontFamily: OSWALD, fontWeight: 700, fontSize: 52, lineHeight: 1.1, textTransform: 'uppercase', color: C.navy, transform: `translateY(${(1 - tIn) * 100}%)`}}>{title}</div>
 					</div>
@@ -415,7 +421,7 @@ export const Shot: React.FC<{item: ShotItem; dateLine: string; featureTitle: str
 		<AbsoluteFill style={{overflow: 'hidden'}}>
 			{studio && !quote && <StudioBg frame={f + item.from} tint={item.featured ? '#3a1730' : C.navy3} />}
 			{body}
-			{showL3 && <LowerThird tag={item.seg_title} title={item.lower_third.title} sub={item.lower_third.sub} f={f} dur={item.frames} featured={item.featured} />}
+			{showL3 && <LowerThird tag={item.seg_title} title={item.lower_third.title} sub={item.lower_third.sub} f={f} dur={item.frames} featured={item.featured} accent={item.accent} />}
 			{dialogue && !interview && <DualPlates item={item} f={f} />}
 			{item.credit && v.type === 'photo' && !quote && !interview && <Credit text={item.credit} f={f} />}
 			{item.featured && <FeaturedStrap title={featureTitle} f={f} />}

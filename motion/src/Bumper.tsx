@@ -7,7 +7,7 @@ export const BUMPER_LEAD = 8;
 
 /** Segment title wipe. Starts BUMPER_LEAD frames early, over the tail of the previous
  * shot, and ends fully covered in red; the next shot wipes the red away. */
-export const Bumper: React.FC<{title: string; frames: number; featured: boolean; index: number}> = ({title, frames, featured, index}) => {
+export const Bumper: React.FC<{title: string; frames: number; featured: boolean; index: number; accent?: string | null}> = ({title, frames, featured, index, accent: deskAccent}) => {
 	const f = useCurrentFrame() - BUMPER_LEAD;
 	const total = frames;
 	const inP = interpolate(f, [-BUMPER_LEAD, 0], [0, 1], {...clamp, easing: outExpo});
@@ -16,7 +16,7 @@ export const Bumper: React.FC<{title: string; frames: number; featured: boolean;
 	const titleIn = enter(f, 6, 14);
 	const track = interpolate(titleIn, [0, 1], [60, 10]);
 	const lineP = enter(f, 10, 18);
-	const accent = featured ? C.gold : C.red;
+	const accent = deskAccent || (featured ? C.gold : C.red);
 	const flashOn = featured && Math.floor(f / 5) % 2 === 0 && f < 30;
 	return (
 		<AbsoluteFill style={{overflow: 'hidden'}}>

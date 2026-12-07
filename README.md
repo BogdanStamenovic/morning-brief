@@ -1,8 +1,9 @@
 # morning-brief
 
-A daily TV-news-style morning brief, rendered as a narrated 1080p video. It covers what
-the hotline agents achieved overnight, the best `track` finds, Serbian, world, economy
-and tech news, markets, and a featured story. It posts a text version to Discord and
+A daily TV-news-style morning brief, rendered as a narrated 1080p video. A short fixed
+spine (what the hotline agents did, the Serbian and world headlines) plus three desks that
+rotate day to day: robotics, security, brain and sleep, biology, design, maker projects,
+tech, economy. Markets and `track` finds appear only when something changed. It posts a text version to Discord and
 plays the video on the projector.
 
 ## How it works
@@ -13,7 +14,7 @@ gather ──► script ──► assets ──► frames ──► render ─�
 
 | Stage | What it does | Source of truth |
 |---|---|---|
-| gather | Reads agent Discord channels since the last brief, git commits in `~/data/*`, track's db (read-only), 15 RSS feeds and 9 Yahoo chart series. | `agents.json`, the bot token in `~/data/hotline/.env`, `track.db`, the feeds |
+| gather | Reads agent Discord channels since the last brief, git commits in `~/data/*`, track's db (read-only), 29 RSS feeds (desk feeds look back 2 to 5 days) and 9 Yahoo chart series. | `agents.json`, the bot token in `~/data/hotline/.env`, `track.db`, the feeds |
 | script | `claude -p` (Opus, no tools) writes a shot list from the gathered facts only. A validator checks every shot and feeds the errors back, up to 3 tries. | the gathered facts plus an optional curated feature file |
 | assets | Downloads the publisher's own lead photo (`og:image`, ≥600 px) for news items and listings, and renders a 1-month matplotlib chart per instrument. | the article pages |
 | frames | Each shot gets an HTML background and a transparent overlay (bug, lower third, photo credit), screenshotted by headless Chrome. | `templates/style.css`, bundled OFL fonts |
@@ -136,6 +137,32 @@ Voice measurements on the 2026-12-05 script (43 lines, about 7.5 min of audio):
 He found Kokoro "not natural, no emphasis" and Dia2 "robotic". UTMOS ranks flat speech
 high, so it is a screen for broken audio, not a verdict on naturalness.
 
+### Running order and continuity
+
+The same ten segments every morning felt repetitive (his verdict on 2026-12-06), and
+twelve of that day's 42 shots re-told Saturday's material. Two mechanisms fix that:
+
+- **`show.py` plans the running order.** The spine is open, agents, an optional
+  feature, headlines (Serbia and world), and close. Between them go three desks, four
+  on Sundays. Desks are picked by interest weight times days since last shown. A desk
+  that ran yesterday sits out, and so does a desk with fewer than two fresh stories.
+  Each desk gets one of four formats, rotating: explainer, interview (verbatim
+  quotes in a guest voice), three numbers, rapid fire. It also gets its own accent
+  colour on the bumper and lower third. A desk may only cite news from its own feeds.
+  Markets appear only when some quote has a new close. Track appears only when a
+  listing is new or its price moved more than 3%. The history (14 days) lives in
+  `state.json`; `"rotating_desks": false` in the config restores the old fixed order.
+- **`continuity.py` shows the writer yesterday's script and enforces "say only what is new".**
+  A shot whose spoken words are more than 50% similar to one of yesterday's (difflib),
+  or that cites a URL yesterday cited, fails validation and gets rewritten. On the 12-06
+  script this flagged the re-told feature opener, a re-used BBC story, two re-shown
+  listings and two charts without new data. It does not catch a topic repeated in new
+  words, like the Monero walk-through; that rests on the writer having yesterday's
+  script in front of it.
+
+The desk pool was set from his interests and trimmed by him: a philosophy desk ("The Big
+Question") and a host-debate format were dropped on 2026-12-07.
+
 ### Featured story
 
 If `~/.local/share/morning-brief/features/YYYY-MM-DD.json` exists, it is the featured story.
@@ -228,6 +255,9 @@ runs `morning-brief play --auto`. It plays the day's brief at most once:
 a reinstall.
 
 ## Limitations
+
+- **Desk choice is a fixed weight table, not learned.** Nothing yet records which desks
+  he liked.
 
 - **Every voice is synthetic** and English-first. Serbian names like Čačak are pronounced
   approximately.

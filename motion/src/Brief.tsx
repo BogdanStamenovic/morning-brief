@@ -133,7 +133,7 @@ export const Brief: React.FC<Plan> = (plan) => {
 				if (it.kind === 'bumper')
 					return (
 						<Sequence key={i} from={it.from - BUMPER_LEAD} durationInFrames={it.frames + BUMPER_LEAD} name={`bumper ${it.seg}`} style={{zIndex: 20}}>
-							<Bumper title={it.title} frames={it.frames} featured={it.featured} index={it.index} />
+							<Bumper title={it.title} frames={it.frames} featured={it.featured} index={it.index} accent={it.accent} />
 						</Sequence>
 					);
 				return (

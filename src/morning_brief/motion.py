@@ -342,7 +342,7 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
         if si > 0:
             timeline.append({"kind": "bumper", "from": pos, "frames": BUMPER_FRAMES,
                              "title": seg["title"], "seg": seg["id"], "featured": featured,
-                             "index": si})
+                             "index": si, "accent": seg.get("accent")})
             sting = "breaking_alert" if featured and "breaking_alert" in sounds else pick("segment_sting", si)
             # the title lands about 14 frames into the bumper; the red panel crosses at -4
             if sting:
@@ -406,7 +406,7 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
             l3 = shot.get("lower_third") or {}
             item = {"kind": "shot", "id": sid, "from": pos, "frames": frames, "seg": seg["id"],
                     "seg_title": seg["title"], "seg_index": si, "shot_index": k,
-                    "featured": featured, "last": last, "audio": audio_rel,
+                    "featured": featured, "last": last, "audio": audio_rel, "accent": seg.get("accent"),
                     "speech": [int(round(lead * FPS)), int(round((lead + dur) * FPS))],
                     "visual": vis, "lower_third": {"title": l3.get("title", ""), "sub": l3.get("sub", "")},
                     "credit": credit, "quote_of": shot.get("quote_of"),

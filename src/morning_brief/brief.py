@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import deliver, frames, gather, motion, render, script, visuals
+from . import continuity, deliver, frames, gather, motion, render, script, show, visuals
 from .config import Settings
 
 Log = Callable[[str], None]
@@ -106,8 +106,24 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
     timings["assets"] = time.time() - t
 
     t = time.time()
+    since_y = continuity.summarize(facts, continuity.previous(cfg.out_root, date))
+    if since_y:
+        log(f"continuity: vs {since_y['previous_date']}: {len(since_y['said_yesterday'])} shots said, "
+            f"new market data {since_y['markets_with_new_data']}, "
+            f"{len(since_y['new_or_changed_listings'])} new listings")
+    plan = None
+    if cfg.values.get("rotating_desks", True):
+        plan = show.plan(date, facts, since_y, state.get("desks", {}), bool(feature))
+        log("running order: " + ", ".join(
+            p["id"] + (f" ({p['format']})" if p.get("format") else "") for p in plan))
     scr = _cached(out / "script.json", fresh, lambda: script.write_script(
-        facts, feature, set(assets["charts"]), set(assets["news"]), cfg["script_model"], log))
+        facts, feature, set(assets["charts"]), set(assets["news"]), cfg["script_model"], log,
+        since=since_y, plan=plan))
+    if plan:
+        accents = {p["id"]: p.get("accent") for p in plan}
+        for seg in scr["segments"]:
+            seg.setdefault("accent", accents.get(seg["id"]))
+        state["desks"] = show.record(state.get("desks", {}), date, plan)
     timings["script"] = time.time() - t
 
     news_by_id = {i["id"]: i for i in facts["news"]["items"]}
@@ -225,7 +241,7 @@ def measure(scr: dict, facts: dict, stats: dict, news_by_id: dict) -> dict:
     """Objective screens on the output. Screens, not verdicts: they catch broken
     output, not a dull or wrong-headed script."""
     shots = [sh for seg in scr["segments"] for sh in seg["shots"]]
-    news_shots = [sh for seg in scr["segments"] if seg["id"] in script.NEWS_SEGMENTS
+    news_shots = [sh for seg in scr["segments"] if seg["id"] not in script.CHAT_SEGMENTS
                   for sh in seg["shots"]]
     unsourced = sum(1 for sh in news_shots if not sh.get("sources"))
     unknown = sum(1 for sh in news_shots for s in sh.get("sources", [])

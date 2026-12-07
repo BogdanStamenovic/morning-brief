@@ -15,6 +15,7 @@ from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from . import continuity, show
 from .speech import GUESTS, HOSTS, SPEAKERS, bad_parentheticals, nonverbals_in, plain, turns
 
 Log = Callable[[str], None]
@@ -23,7 +24,41 @@ TZ = ZoneInfo("Europe/Belgrade")
 SEGMENTS = ["open", "agents", "track", "feature", "serbia", "world", "economy", "tech",
             "markets", "close"]
 NEWS_SEGMENTS = {"feature", "serbia", "world", "economy", "tech"}
+# Segments that talk about his own systems or data rather than the news.
+CHAT_SEGMENTS = {"open", "agents", "markets", "track", "close"}
 VISUAL_TYPES = {"photo", "feature_image", "chart", "board", "card", "title", "agents", "listing"}
+
+LEGACY_PLAN = """- Segment order exactly: open, agents, track, feature, serbia, world, economy, tech,
+  markets, close. Each segment has 1 to 7 shots; feature may have up to 10.
+
+SEGMENT GUIDANCE
+- open: greet, date, the three headlines of the day (one sentence each).
+- agents: what his agents ACHIEVED in the window — finished results, shipped things,
+  findings, blockers that need him. Group by importance, not by agent. Skip noise
+  (heartbeats, "still working"). Name agents by their name. Use visual type "agents"
+  with up to 6 rows of {"name", "line"} (line <= 70 chars) for the board shots.
+- track: the deal-hunter listings, ONLY those in since_yesterday.new_or_changed_listings
+  (when that exists). None new: one shot saying the hunt found nothing new. Be honest about verification state: page_state
+  "unknown" means stock was NOT verified; say so. Use visual "listing" with a listing id.
+- feature: the featured story from the feature file, told as a clear explainer in
+  time order, ending with what it means for Bogdan. With no feature file, pick today's
+  biggest NEW story; it must not be yesterday's feature (since_yesterday.previous_feature)
+  unless something material happened, and then it is a short update, not a re-telling.
+  Use feature_image visuals (index into the feature images) and charts.
+  Fold the feature's Serbia facts into the serbia segment instead.
+- serbia: the big Serbian politics and society stories (feature serbia_facts first),
+  then the biggest Serbian headlines from the news items. Serbian-language headlines
+  must be translated to English.
+- world: big world politics. economy: economics and business. tech: technology.
+  Pick the 2 to 4 biggest stories each; do not repeat the feature.
+- markets: only quotes in since_yesterday.markets_with_new_data have moved since he last
+  heard (exchanges are shut at weekends; crypto trades daily). None: one shot ("markets
+  closed since Friday, nothing new"). Otherwise the board, then the 1 to 2 most notable
+  movers among those, with a chart. Always state
+  the reference date given in change_since for a move ("since the December 3rd close").
+- close: one-line sign-off.
+
+"""
 
 PROMPT = """You are the head writer of a TV morning news show made for one person: Bogdan,
 an engineer in Serbia who runs a fleet of AI agents on his machines. Write today's
@@ -42,32 +77,14 @@ HARD RULES
   bit", "December third", "twenty twenty-seven"). Spell tricky names phonetically only
   if needed. No markdown, no emoji, no URLs
   in `say`. Serbian names keep their diacritics (Čačak).
-- Total spoken length 900 to 1250 words (about 6 to 8 minutes). Each shot's `say` is
+- Length follows the news: 900 to 1250 spoken words (6 to 8 minutes) on a full day,
+  as little as 450 on a slow one (weekends, holidays). Never pad. Each shot's `say` is
   1 to 3 sentences (10 to 60 words).
-- Segment order exactly: open, agents, track, feature, serbia, world, economy, tech,
-  markets, close. Each segment has 1 to 7 shots; feature may have up to 10.
-
-SEGMENT GUIDANCE
-- open: greet, date, the three headlines of the day (one sentence each).
-- agents: what his agents ACHIEVED in the window — finished results, shipped things,
-  findings, blockers that need him. Group by importance, not by agent. Skip noise
-  (heartbeats, "still working"). Name agents by their name. Use visual type "agents"
-  with up to 6 rows of {{"name", "line"}} (line <= 70 chars) for the board shots.
-- track: the deal-hunter listings. Be honest about verification state: page_state
-  "unknown" means stock was NOT verified; say so. Use visual "listing" with a listing id.
-- feature: the featured story from the feature file, told as a clear explainer in
-  time order, ending with what it means for Bogdan (including the Monero answer).
-  Use feature_image visuals (index into the feature images) and charts.
-  Fold the feature's Serbia facts into the serbia segment instead.
-- serbia: the big Serbian politics and society stories (feature serbia_facts first),
-  then the biggest Serbian headlines from the news items. Serbian-language headlines
-  must be translated to English.
-- world: big world politics. economy: economics and business. tech: technology.
-  Pick the 2 to 4 biggest stories each; do not repeat the feature.
-- markets: the board, then the 1 to 2 most notable movers with a chart. Always state
-  the reference date given in change_since for a move ("since the December 3rd close").
-- close: one-line sign-off.
-
+- NEVER REPEAT YESTERDAY. `since_yesterday` in the facts holds every line of the previous
+  brief. He watched it. A story already told gets at most one short "update" shot, and only
+  for a genuinely new fact ("Update on the crypto warning: ..."); otherwise leave it out.
+  Do not re-explain background he heard yesterday, and do not cite a URL yesterday cited.
+{plan}
 VISUALS (pick the most fitting for each shot)
 - {{"type":"photo","news_id":"n12"}}      real photo of that news item (only ids listed
                                             under has_image)
@@ -113,7 +130,23 @@ FACTS
 """
 
 
-def compact_facts(facts: dict, feature: dict | None, has_image: set[str]) -> str:
+def plan_text(plan: list[dict]) -> str:
+    """Today's running order (show.plan) as prompt text."""
+    order = ", ".join(p["id"] for p in plan)
+    lines = [f"- Segment order exactly: {order}. Use these ids, with these titles. Each "
+             "segment has 1 to 7 shots; a desk 2 to 5.",
+             "- Every segment other than open, agents, markets, track, close is news: every shot "
+             "lists `sources` (news ids or feature URLs). A desk uses ONLY news items of its "
+             "own sections (shown per desk).",
+             "", "TODAY'S RUNNING ORDER"]
+    for p in plan:
+        sec = f" [news sections: {', '.join(p['sections'])}]" if p.get("sections") else ""
+        lines.append(f"- {p['id']} (title \"{p['title']}\"){sec}: {p['guide']}")
+    return "\n".join(lines) + "\n"
+
+
+def compact_facts(facts: dict, feature: dict | None, has_image: set[str],
+                  since: dict | None = None, sections: set[str] | None = None) -> str:
     agents = []
     budget = 60000
     for a in facts["agents"]:
@@ -135,7 +168,7 @@ def compact_facts(facts: dict, feature: dict | None, has_image: set[str]) -> str
         budget -= size
         agents.append(blob)
     news = [{k: i[k] for k in ("id", "section", "source", "title", "summary", "published")}
-            for i in facts["news"]["items"]]
+            for i in facts["news"]["items"] if sections is None or i["section"] in sections]
     markets = [{k: q.get(k) for k in ("symbol", "label", "last", "currency", "change_pct",
                                       "change_since", "month_pct", "as_of")}
                for q in facts["markets"]["quotes"]]
@@ -147,12 +180,14 @@ def compact_facts(facts: dict, feature: dict | None, has_image: set[str]) -> str
         "has_image": sorted(has_image, key=lambda s: int(s[1:])),
         "markets": markets,
         "feature": feature,
+        "since_yesterday": since,
     }
     return json.dumps(data, ensure_ascii=False, indent=0, default=str)
 
 
 def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str],
-             has_image: set[str]) -> list[str]:
+             has_image: set[str], since: dict | None = None,
+             plan: list[dict] | None = None) -> list[str]:
     errs: list[str] = []
     news_ids = {i["id"] for i in facts["news"]["items"]}
     feature_urls: set[str] = set()
@@ -170,8 +205,14 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
     if not isinstance(segs, list):
         return ["no segments list"]
     ids = [s.get("id") for s in segs]
-    if ids != SEGMENTS:
-        errs.append(f"segment order must be {SEGMENTS}, got {ids}")
+    want = [p["id"] for p in plan] if plan else SEGMENTS
+    news_segs = {i for i in want if i not in CHAT_SEGMENTS} if plan else NEWS_SEGMENTS
+    news_section = {i["id"]: i.get("section") for i in facts["news"]["items"]}
+    allowed = {p["id"]: set(p["sections"]) for p in plan or [] if p.get("sections")}
+    if plan:
+        allowed["headlines"] = {"serbia", "world"}
+    if ids != want:
+        errs.append(f"segment order must be {want}, got {ids}")
     words = 0
     n_nonverbal = 0
     for s in segs:
@@ -209,15 +250,20 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
                 errs.append(f"{where}: agents board without rows")
             errs.extend(_check_voices(sh, say, where, corpus))
             errs.extend(_check_quote_photo(sh, where, feature))
-            if s.get("id") in NEWS_SEGMENTS:
+            if s.get("id") in news_segs:
                 srcs = sh.get("sources") or []
                 if not srcs:
                     errs.append(f"{where}: news shot without sources")
                 for src in srcs:
                     if src not in news_ids and src not in feature_urls:
                         errs.append(f"{where}: unknown source {src!r}")
-    if not 800 <= words <= 1400:
-        errs.append(f"total spoken words {words}, need 900-1250")
+                    elif src in news_ids and s.get("id") in allowed and \
+                            news_section[src] not in allowed[s.get("id")]:
+                        errs.append(f"{where}: {src} is a {news_section[src]} item; this segment "
+                                    f"uses only {sorted(allowed[s.get('id')])}")
+    if not 400 <= words <= 1400:
+        errs.append(f"total spoken words {words}, need 450-1250")
+    errs.extend(continuity.check(script, since, facts, feature))
     if n_nonverbal > 14:
         errs.append(f"{n_nonverbal} nonverbals; keep it to about 6-10")
     if not script.get("ticker"):
@@ -301,13 +347,16 @@ def _extract_json(text: str) -> dict:
 
 
 def write_script(facts: dict, feature: dict | None, chart_ids: set[str], has_image: set[str],
-                 model: str, log: Log, attempts: int = 3) -> dict:
+                 model: str, log: Log, attempts: int = 3, since: dict | None = None,
+                 plan: list[dict] | None = None) -> dict:
     now = datetime.now(TZ)
     prompt = PROMPT.format(
         date=now.strftime("%A, %B %-d, %Y"),
         window=facts["window_start"][:16].replace("T", " ") + " UTC",
         chart_ids=", ".join(sorted(chart_ids)),
-        facts=compact_facts(facts, feature, has_image),
+        facts=compact_facts(facts, feature, has_image, since,
+                            show.sections_for(plan) if plan else None),
+        plan=plan_text(plan) if plan else LEGACY_PLAN,
     )
     feedback = ""
     last_errs: list[str] = []
@@ -327,10 +376,18 @@ def write_script(facts: dict, feature: dict | None, chart_ids: set[str], has_ima
             last_errs = [f"unparseable output: {e}"]
             feedback = "\n\nYour previous answer was not valid JSON. Output only the JSON object."
             continue
-        last_errs = validate(script, facts, feature, chart_ids, has_image)
+        last_errs = validate(script, facts, feature, chart_ids, has_image, since, plan)
         if not last_errs:
             log("script: valid")
             return script
+        hard = [e for e in last_errs if not e.startswith(continuity.MARK)]
+        if attempt == attempts and not hard:
+            pruned = continuity.prune(script, last_errs)
+            left = validate(script, facts, feature, chart_ids, has_image, since, plan)
+            if not [e for e in left if not e.startswith(continuity.MARK)]:
+                log(f"script: accepted after dropping repeated shots ({'; '.join(pruned)}); "
+                    f"still flagged: {left[:3]}")
+                return script
         log(f"script: {len(last_errs)} problems, retrying: {last_errs[:5]}")
         feedback = ("\n\nYOUR PREVIOUS DRAFT:\n" + json.dumps(script, ensure_ascii=False)
                     + "\n\nIT FAILED VALIDATION. Fix exactly these problems and output the full"
