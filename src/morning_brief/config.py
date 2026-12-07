@@ -91,7 +91,7 @@ MARKETS: list[tuple[str, str]] = [
 
 DEFAULTS: dict = {
     "voice_backend": "kokoro",  # anchor | kokoro | cvoice | espeak
-    "anchor_engine": "dia",
+    "anchor_engine": "chatterbox",
     "anchor_voice": "anchor",
     "kokoro_voice": "af_heart",
     "kokoro_speed": 1.0,

@@ -96,7 +96,7 @@ VISUALS (pick the most fitting for each shot)
 - {{"type":"card","heading":"...","bullets":["...","..."]}}  text card, bullets <= 60 chars
 - {{"type":"title"}}                        segment title card (good first shot)
 
-VOICES AND PERFORMANCE (the voice engine is Nari Dia: make it sound like real TV)
+VOICES AND PERFORMANCE (make it sound like real TV)
 - Roles: "anchor" (lead host, default), "coanchor" (second host, male), and guest
   voices "male" | "female" | "guest_male" | "guest_female" for READING REAL QUOTES.
 - Single-voice shot: set "speaker". A guest-voice shot needs "quote_of": "Name, role",
@@ -107,11 +107,9 @@ VOICES AND PERFORMANCE (the voice engine is Nari Dia: make it sound like real TV
   is a guest whose turns are ONLY verbatim quotes (then set "quote_of" too). Add
   "cast_names": {{"S1": "Anchor", "S2": "Matthew Prince"}} for the transcript. Each
   turn is 1 or 2 sentences. Use 3 to 6 dialogue shots per show, spread across segments.
-- Nonverbals, sparingly (about 6 to 10 per show, never inside a quote): exactly one of
-  (laughs) (chuckle) (clears throat) (sighs) (gasps) (sniffs) (inhales) (exhales)
-  (groans) (coughs), placed where a human host would really do it. Example:
-  "And the NSA's own guidance flags these curves... wow. (clears throat) That is bad."
-  Any other text in parentheses is forbidden (it would be read aloud).
+- No nonverbals: the voice engine (Chatterbox) cannot perform them, so (laughs), (sighs)
+  and the like are dropped. Put the personality in the words. Never write any text in
+  parentheses; it would be read aloud.
 - Reactions and banter are personality, not facts: never let them add or change a fact.
 - A quote or interview shot may show a photo ONLY if it is a feature_image whose
   caption names that person; otherwise use a card. Never put a news photo next to a quote.

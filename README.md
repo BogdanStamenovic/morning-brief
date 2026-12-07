@@ -18,7 +18,7 @@ gather ──► script ──► assets ──► frames ──► render ─�
 | script | `claude -p` (Opus, no tools) writes a shot list from the gathered facts only. A validator checks every shot and feeds the errors back, up to 3 tries. | the gathered facts plus an optional curated feature file |
 | assets | Downloads the publisher's own lead photo (`og:image`, ≥600 px) for news items and listings, and renders a 1-month matplotlib chart per instrument. | the article pages |
 | frames | Each shot gets an HTML background and a transparent overlay (bug, lower third, photo credit), screenshotted by headless Chrome. | `templates/style.css`, bundled OFL fonts |
-| voice | Every shot is voiced once into `voice/<shot>.wav` (48 kHz) with a manifest, cached by text. The default backend calls the external [`anchor-voice`](https://github.com/BogdanStamenovic/anchor-voice) tool once for the whole script: Chatterbox or Dia, six fixed synthetic roles, a Whisper check and retakes on every line. If anchor-voice is missing, lines fall back to Kokoro. | `speech.py` grammar |
+| voice | Every shot is voiced once into `voice/<shot>.wav` (48 kHz) with a manifest, cached by text. The default backend calls the external [`anchor-voice`](https://github.com/BogdanStamenovic/anchor-voice) tool once for the whole script: Chatterbox, six cloned roles, a Whisper check and retakes on every line. If anchor-voice is missing, lines fall back to Kokoro. | `speech.py` grammar |
 | render | Animated by default ([Remotion](#the-animated-renderer-renderer-motion-the-default)), with the [`news-sound`](https://github.com/BogdanStamenovic/news-sound) kit. On any failure it falls back to the static ffmpeg renderer: Ken Burns stills plus the procedural bed. Each shot's length comes from its own audio, so voice and picture can't drift. Output is H.264/AAC MP4 at 25 fps. | |
 | deliver | Posts the text version to the agent's Discord channel (every news line links its source) and writes `index.html`. The briefs folder is served tailnet-only on `https://archserver.<tailnet>:8470/`. `play` puts it on the projector. | |
 
@@ -114,7 +114,7 @@ timings.
 
 A shot is either one speaker or a dialogue:
 - **One speaker:** `"speaker"` is `anchor` (lead, female), `coanchor` (male), or a guest voice: `male`, `female`, `guest_male` or `guest_female`.
-- **Dialogue:** `[S1]`/`[S2]` turns plus a `"cast"` map, rendered as one generation so the exchange flows.
+- **Dialogue:** `[S1]`/`[S2]` turns plus a `"cast"` map, each turn rendered in its role's voice and joined.
 
 The rules the validator enforces:
 
@@ -122,8 +122,8 @@ The rules the validator enforces:
 |---|---|
 | A guest voice only reads a real quote, verbatim (typography-normalised) in the gathered facts, with `quote_of` set | A second voice must never put invented words in a real person's mouth |
 | A quote shot may show a photo only if it is a feature image whose caption names that person | A test render once put Jensen Huang's photo under Matthew Prince's name |
-| Nonverbals come from Dia's trained tag list only: `(laughs) (chuckle) (clears throat) (sighs) (gasps) (sniffs) (inhales) (exhales) (groans) (coughs)` | Any other parenthetical would be read aloud as a stage direction |
-| No digits in spoken text | Dia read "256-bit" as "256-spec" |
+| No parentheticals except the old nonverbal whitelist, which the voice drops anyway; the prompt asks for none | Anything in parentheses would be read aloud as a stage direction |
+| No digits in spoken text | TTS misreads them ("256-bit" came out "256-spec" on 2026-12-05) |
 | Quote shots are labelled "Quote read by AI voice" on screen | So nobody takes the voice for the real person |
 
 Voice measurements on the 2026-12-05 script (43 lines, about 7.5 min of audio):
@@ -134,7 +134,7 @@ Voice measurements on the 2026-12-05 script (43 lines, about 7.5 min of audio):
 | Dia 1.6B | 0.045 | 3.43 | 19/38; the female anchor drifted to 85–127 Hz on some lines | about 35 min of clean run, plus re-rolls |
 | Kokoro (fallback) | 0.00 | 4.50 | n/a | about 2 min on CPU |
 
-He found Kokoro "not natural, no emphasis" and Dia2 "robotic". UTMOS ranks flat speech
+He found Kokoro "not natural, no emphasis", Dia2 and fish-speech "robotic". He liked Dia 1.6B's delivery best, but it never held its roles (the wrong gender on about one line in four to seven, with every reference tried), and on 2026-12-07 he settled on Chatterbox. anchor-voice's README has the full comparison. UTMOS ranks flat speech
 high, so it is a screen for broken audio, not a verdict on naturalness.
 
 ### Running order and continuity
@@ -216,7 +216,7 @@ defaults are in `config.py`. Useful keys:
 | Key | Default | Notes |
 |---|---|---|
 | `voice_backend` | `kokoro` | `anchor` (the external anchor-voice tool), `kokoro`, `cvoice`, or `espeak`. archserver's config sets `anchor` |
-| `anchor_engine` / `anchor_voice` | `dia` / `anchor` | archserver's config uses `chatterbox` / `default`, because Dia does not hold roles yet |
+| `anchor_engine` / `anchor_voice` | `chatterbox` / `anchor` | `anchor_voice` is a voice set or an `anchor-voice cast` name; archserver uses `default` |
 | `renderer` | `motion` | `motion` (animated) or `ffmpeg` (static) |
 | `motion_clock_start` | `recorded` | `recorded` shows "RECORDED HH:MM"; `HH:MM` or `render` shows a ticking clock |
 | `kokoro_voice` | `af_heart` | any Kokoro voice id |
@@ -261,8 +261,7 @@ a reinstall.
 
 - **Every voice is synthetic** and English-first. Serbian names like Čačak are pronounced
   approximately.
-- **Dia does not hold its roles yet**, so the default engine is Chatterbox. Measured
-  numbers are under Voices.
+- **Chatterbox cannot perform nonverbals** (laughs, sighs); personality has to be in the words.
 - **The sound kit sounds like a good library cue, not a commissioned package.** MusicGen
   tops out at 16 kHz, and the bed is a 24 s section looped. The weights are CC-BY-NC, so
   the kit is for private use only. The static fallback renderer uses procedural sounds.
