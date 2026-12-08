@@ -36,7 +36,9 @@ def text_version(script: dict, news_by_id: dict, header: str) -> list[str]:
         lines = [f"**{seg['title']}**"]
         urls: list[str] = []
         for sh in seg["shots"]:
-            lines.append(f"- {readable(sh)}")
+            v = sh.get("visual") or {}
+            shows = f" _(shows {Path(v['path']).name})_" if v.get("type") == "file" and v.get("path") else ""
+            lines.append(f"- {readable(sh)}{shows}")
             for u in _source_urls(sh, news_by_id):
                 if u not in urls:
                     urls.append(u)

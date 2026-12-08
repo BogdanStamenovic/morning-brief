@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import continuity, deliver, frames, gather, motion, render, script, show, visuals
+from . import continuity, deliver, frames, gather, inbox, motion, render, script, show, visuals
 from .config import Settings
 
 Log = Callable[[str], None]
@@ -85,6 +85,12 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
         log(f"brief {date} already built; use --fresh to rebuild")
         return json.loads((out / "report.json").read_text())
 
+    # Ask the running agents first, so they work on their answers while news is gathered.
+    inbox_json = out / "inbox.json"
+    sent = None
+    if cfg.values.get("interviews", True) and (fresh or not inbox_json.exists()):
+        sent = inbox.ask(out, date, inbox.live_agents(), float(cfg["interview_wait_min"]), log)
+
     t = time.time()
     facts = _cached(out / "facts.json", fresh, lambda: gather.gather_all(cfg, since, log))
     timings["gather"] = time.time() - t
@@ -104,6 +110,15 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
         "listings": _listing_images(facts, img_dir, log),
     })
     timings["assets"] = time.time() - t
+
+    if sent is not None:
+        t = time.time()
+        inbox.wait(out, sent, log)
+        visuals.dump(inbox_json, {"asked": sent["asked"],
+                                  "answers": inbox.collect(out, sent["asked"], log)})
+        timings["interviews"] = time.time() - t
+    if inbox_json.exists():
+        facts["inbox"] = {"dir": str(out / "inbox"), **json.loads(inbox_json.read_text())}
 
     t = time.time()
     since_y = continuity.summarize(facts, continuity.previous(cfg.out_root, date))
@@ -168,7 +183,10 @@ def run(cfg: Settings, log: Log, date: str | None = None, fresh: bool = False,
     report = {"date": date, "video": str(mp4), "page": str(out / "index.html"),
               "stats": stats, "checks": checks, "timings_s": {k: round(v, 1) for k, v in timings.items()},
               "feed_errors": facts["news"]["errors"], "market_errors": facts["markets"]["errors"],
-              "agent_errors": facts["errors"]["agents"]}
+              "agent_errors": facts["errors"]["agents"],
+              "interviews": {"asked": len((facts.get("inbox") or {}).get("asked", [])),
+                             "answered": len((facts.get("inbox") or {}).get("answers", [])),
+                             "files": sum(len(a["files"]) for a in (facts.get("inbox") or {}).get("answers", []))}}
     visuals.dump(out / "report.json", report)
     log(f"checks: {json.dumps(checks)}")
 
@@ -241,7 +259,7 @@ def measure(scr: dict, facts: dict, stats: dict, news_by_id: dict) -> dict:
     """Objective screens on the output. Screens, not verdicts: they catch broken
     output, not a dull or wrong-headed script."""
     shots = [sh for seg in scr["segments"] for sh in seg["shots"]]
-    news_shots = [sh for seg in scr["segments"] if seg["id"] not in script.CHAT_SEGMENTS
+    news_shots = [sh for seg in scr["segments"] if not script.is_chat(seg["id"])
                   for sh in seg["shots"]]
     unsourced = sum(1 for sh in news_shots if not sh.get("sources"))
     unknown = sum(1 for sh in news_shots for s in sh.get("sources", [])

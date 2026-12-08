@@ -18,7 +18,8 @@ export type Visual =
 	| {type: 'board'; quotes: Quote[]; since: string}
 	| {type: 'agents'; rows: {name: string; line: string}[]}
 	| {type: 'listing'; price: number | null; price_text: string; currency: string; title: string; state: string; source: string; img: string | null}
-	| {type: 'card'; heading: string; bullets: string[]};
+	| {type: 'card'; heading: string; bullets: string[]}
+	| {type: 'clip'; src: string; from: number; frames: number; audio: boolean; name: string};
 
 export type ShotItem = {
 	kind: 'shot';

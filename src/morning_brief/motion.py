@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import soundfile as sf
 
+from . import media
 from .visuals import FONTS
 
 Log = Callable[[str], None]
@@ -37,6 +38,7 @@ SEG_LEAD_S = 0.7
 SHOT_LEAD_S = 0.15
 SHOT_TAIL_S = 0.35
 OUTRO_S = 4.0
+CLIP_GAP_S = 0.4
 BUMPER_FRAMES = 50  # 2.0 s title wipe between segments
 L3_IN_FRAME = 8  # lower thirds start entering this many frames into a shot
 TZ = ZoneInfo("Europe/Belgrade")
@@ -361,7 +363,16 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
             dur = len(wav) / sr
             lead = SEG_LEAD_S if k == 0 else SHOT_LEAD_S
             last = shot_no == n_shots
-            total = lead + dur + SHOT_TAIL_S + (OUTRO_S if last else 0.0)
+            # A video file plays in full, with its own sound, after the anchor's intro.
+            clip = None
+            fv = shot["visual"]
+            if fv.get("type") == "file" and media.kind(fv.get("path", "")) == "video" and not last:
+                pr = media.probe(Path(fv["path"]))
+                if pr.get("video") and pr.get("duration_s"):
+                    clip = {"src": asset(fv["path"], "clip"), "seconds": pr["duration_s"],
+                            "audio": pr["audio"]}
+            clip_s = (CLIP_GAP_S + clip["seconds"]) if clip and clip["src"] else 0.0
+            total = lead + dur + clip_s + SHOT_TAIL_S + (OUTRO_S if last else 0.0)
             frames = math.ceil(total * FPS)
             padded = np.zeros(int(round(frames / FPS * sr)), dtype=np.float32)
             s0 = int(round(lead * sr))
@@ -370,6 +381,10 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
             (pub / "voice").mkdir(parents=True, exist_ok=True)
             sf.write(str(pub / audio_rel), padded, sr, subtype="PCM_16")
             speech.append([pos + int(round(lead * FPS)), pos + int(round((lead + dur) * FPS))])
+            if clip_s:
+                # The bed ducks under the clip's own sound as it does under speech.
+                c0 = int(round((lead + dur + CLIP_GAP_S) * FPS))
+                speech.append([pos + c0, pos + c0 + int(round(clip["seconds"] * FPS))])
 
             v = shot["visual"]
             t = v["type"]
@@ -401,6 +416,18 @@ def build_plan(scr: dict, ctx: dict, voice_man: dict, kit: dict, pub: Path,
                            img=asset(ctx["listing_images"].get(v["id"]), "img"))
             elif t == "card":
                 vis.update(heading=v.get("heading", ""), bullets=v.get("bullets", [])[:5])
+            elif t == "file":
+                if clip_s:
+                    c0 = int(round((lead + dur + CLIP_GAP_S) * FPS))
+                    parts = Path(v["path"]).parts
+                    if "inbox" in parts and parts.index("inbox") + 1 < len(parts):
+                        credit = parts[parts.index("inbox") + 1]  # the agent that sent it
+                    vis = {"type": "clip", "src": clip["src"], "from": c0,
+                           "frames": int(round(clip["seconds"] * FPS)), "audio": clip["audio"],
+                           "name": Path(v["path"]).name}
+                else:
+                    vis = {"type": "photo", "photo": photo(v.get("path"))
+                           if media.kind(v.get("path", "")) == "image" else None}
             if vis["type"] == "photo" and not vis.get("photo"):
                 vis = {"type": "title"}
             l3 = shot.get("lower_third") or {}

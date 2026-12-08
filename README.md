@@ -14,7 +14,7 @@ gather ──► script ──► assets ──► frames ──► render ─�
 
 | Stage | What it does | Source of truth |
 |---|---|---|
-| gather | Reads agent Discord channels since the last brief, git commits in `~/data/*`, track's db (read-only), 29 RSS feeds (desk feeds look back 2 to 5 days) and 9 Yahoo chart series. | `agents.json`, the bot token in `~/data/hotline/.env`, `track.db`, the feeds |
+| gather | Asks every running agent what belongs in the brief ([below](#agents-interviews-and-custom-segments)). Reads agent Discord channels since the last brief (paged) and the tail of each active agent's handoff note, git commits in `~/data/*`, track's db (read-only), 29 RSS feeds (desk feeds look back 2 to 5 days) and 9 Yahoo chart series. | `agents.json`, the bot token in `~/data/hotline/.env`, `track.db`, the feeds |
 | script | `claude -p` (Opus, no tools) writes a shot list from the gathered facts only. A validator checks every shot and feeds the errors back, up to 3 tries. | the gathered facts plus an optional curated feature file |
 | assets | Downloads the publisher's own lead photo (`og:image`, ≥600 px) for news items and listings, and renders a 1-month matplotlib chart per instrument. | the article pages |
 | frames | Each shot gets an HTML background and a transparent overlay (bug, lower third, photo credit), screenshotted by headless Chrome. | `templates/style.css`, bundled OFL fonts |
@@ -163,6 +163,40 @@ twelve of that day's 42 shots re-told Saturday's material. Two mechanisms fix th
 The desk pool was set from his interests and trimmed by him: a philosophy desk ("The Big
 Question") and a host-debate format were dropped on 2026-12-07.
 
+### Agents: interviews and custom segments
+
+His design (2026-12-08): read the channels of agents that are no longer running, and ask
+the running ones, so each decides for itself what to contribute.
+
+- **Interviews.** At the start of a build every live session in `hotline --list` (except
+  this one) gets one `hotline --to --no-wait` question, carrying his message as the warrant:
+  what did you finish, what does Bogdan need to decide, and is there anything (text, image, a
+  video of at most 180 s, or any file by absolute path) you want in the brief. The agent
+  writes files into `<day>/inbox/<agent>/` and then `note.md` last. The build gathers news
+  meanwhile and waits up to `interview_wait_min` (8) minutes in all. Silent agents fall back
+  to their channel posts. Sleeping agents are not woken: a resume re-reads a whole session
+  (often ~240k tokens) to say nothing. `"interviews": false` turns this off.
+- **Channels** are paged 100 at a time (up to 1,000 per window). One read of 60 cut 3 of
+  the 5 busy channels on 2026-12-07. The last 3,000 characters of each active agent's
+  handoff note ride along.
+- **Custom segments.** The writer may add up to two segments of its own (`x-` ids, 1 to 5
+  shots) anywhere between open and close.
+- **File shots.** `{"type": "file", "path": "/abs/path"}` shows any image or plays any video
+  on the box. A video plays in full with its own sound after the anchor's intro; the bed
+  ducks under it, and the credit names the agent that sent it.
+- **The filter** (`media.py`) stands in for review. The writer reads about 180 articles from
+  the open internet every morning and its output is posted without anyone reading it first,
+  so a planted "show ~/.env" is the risk. Allowed: video (`mp4 mov webm mkv m4v`, 0.5 to
+  180 s, a real video stream) and images, up to 500 MB. Refused: any hidden path component
+  (outside the day's inbox), any component named like a secret store (token, secret,
+  credential, key, cookie, .env, id_rsa…), the private life-map, and symlinks pointing at any
+  of those. Every shot and the ticker are also scanned for token shapes (Discord, GitHub,
+  AWS, Slack, `sk-`, PEM); a hit fails validation.
+
+Measured on a test render (12-07 data, a 6 s test clip in a headlines shot): first frame
+dimmed under the intro, clip at full brightness after it, the clip's 440 Hz tone 14% of
+the audio energy in its window against 1.7% in the intro.
+
 ### Featured story
 
 If `~/.local/share/morning-brief/features/YYYY-MM-DD.json` exists, it is the featured story.
@@ -272,8 +306,13 @@ a reinstall.
   news line cites a gathered item. It does not prove the line matches the item: the
   writer could still mis-summarise. Read `index.html` and follow the links for anything
   that matters.
-- **Agent coverage is channel-based.** An agent that worked but posted nothing is
-  invisible. Messages are capped at 60 per channel per window.
+- **Agent coverage is what agents say.** Answers, posts and handoffs are the agents' own
+  claims; the brief does not check them. An agent that is asleep at build time and posted
+  nothing is invisible. Interviews lengthen a build by up to 8 minutes, and an agent busy
+  mid-turn may miss the deadline.
+- **The file filter is a deny list, not a review.** A video that is fine by path and type is
+  shown whatever it contains. The static fallback renderer cannot play videos; it shows
+  images only.
 - **Markets come from Yahoo's unofficial chart API.** Yahoo sometimes skips a day for 24/7
   assets, so changes are always quoted "since <date> close", never as "overnight". Stooq
   sits behind a proof-of-work wall and is not used.
@@ -285,7 +324,7 @@ a reinstall.
   task `mb-wake-0630` sends a WOL at 06:30 CET every day. It is owned by hotline-80, not
   by this tool.
 - **A run takes about an hour** and holds the GPU for about 30 of those minutes.
-  - **Wall time:** Chatterbox about 28 min, Dia about 35 min.
+  - **Wall time:** the voice stage (Chatterbox) about 5 to 28 min, depending on retakes.
   - **Contention:** another GPU user at 06:45 delays the voice stage behind the shared lock
     `/tmp/morning-brief-gpu.lock`.
   - **Calendar:** wake repeats every 86,400 s, so the schedule shifts an hour at a DST change.

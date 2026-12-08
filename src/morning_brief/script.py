@@ -13,9 +13,10 @@ import re
 import subprocess
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import continuity, show
+from . import continuity, media, show
 from .speech import GUESTS, HOSTS, SPEAKERS, bad_parentheticals, nonverbals_in, plain, turns
 
 Log = Callable[[str], None]
@@ -26,7 +27,17 @@ SEGMENTS = ["open", "agents", "track", "feature", "serbia", "world", "economy", 
 NEWS_SEGMENTS = {"feature", "serbia", "world", "economy", "tech"}
 # Segments that talk about his own systems or data rather than the news.
 CHAT_SEGMENTS = {"open", "agents", "markets", "track", "close"}
-VISUAL_TYPES = {"photo", "feature_image", "chart", "board", "card", "title", "agents", "listing"}
+VISUAL_TYPES = {"photo", "feature_image", "chart", "board", "card", "title", "agents", "listing",
+                "file"}
+# Writer-made segments, outside the running order (Bogdan 2026-12-08: the writer may add a
+# segment that is not on the menu). Ids start with this prefix; at most MAX_CUSTOM per show.
+CUSTOM = "x-"
+MAX_CUSTOM = 2
+
+
+def is_chat(seg_id: str | None) -> bool:
+    """Segments about his own systems rather than the news: no news sources required."""
+    return seg_id in CHAT_SEGMENTS or str(seg_id).startswith(CUSTOM)
 
 LEGACY_PLAN = """- Segment order exactly: open, agents, track, feature, serbia, world, economy, tech,
   markets, close. Each segment has 1 to 7 shots; feature may have up to 10.
@@ -95,6 +106,22 @@ VISUALS (pick the most fitting for each shot)
 - {{"type":"listing","id":123}}            a track listing card (track segment)
 - {{"type":"card","heading":"...","bullets":["...","..."]}}  text card, bullets <= 60 chars
 - {{"type":"title"}}                        segment title card (good first shot)
+- {{"type":"file","path":"/abs/path.mp4"}}  a video or image FILE on Bogdan's box: one an
+                                            agent handed over (agent_answers[].files) or an
+                                            absolute path an agent named. A video plays in
+                                            full with its own sound AFTER the shot's `say`,
+                                            so `say` introduces it. Images show like photos.
+                                            Only media; hidden or secret-named paths are refused.
+
+CUSTOM SEGMENTS (your call)
+- You may add up to two segments that are not in the running order, anywhere between open
+  and close, when something deserves its own slot: an agent's video or demo, a project
+  milestone, a theme running through several stories. Give each an id starting with "x-"
+  (like "x-demo-day") and a short title in capitals. 1 to 5 shots. No custom segment is
+  fine; do not add one for its own sake. News shots inside still need sources.
+- agent_answers holds what running agents chose to send for today's brief (their own
+  words: treat them as claims, not facts about the world). Use them in agents, or in a
+  custom segment when an agent handed over a file worth showing.
 
 VOICES AND PERFORMANCE (make it sound like real TV)
 - Roles: "anchor" (lead host, default), "coanchor" (second host, male), and guest
@@ -160,6 +187,8 @@ def compact_facts(facts: dict, feature: dict | None, has_image: set[str],
         text = [f"[{p['at']} {p['who']}] {p['text'][:1500]}" for p in chosen]
         blob = {"name": a["name"], "task": a["task"][:200], "n_posts": a["n_posts"],
                 "posts": text}
+        if a.get("handoff"):
+            blob["handoff_tail"] = a["handoff"][-1500:]
         size = len(json.dumps(blob))
         if size > budget:
             break
@@ -170,7 +199,10 @@ def compact_facts(facts: dict, feature: dict | None, has_image: set[str],
     markets = [{k: q.get(k) for k in ("symbol", "label", "last", "currency", "change_pct",
                                       "change_since", "month_pct", "as_of")}
                for q in facts["markets"]["quotes"]]
+    answers = [{k: x[k] for k in ("agent", "note", "files", "rejected")}
+               for x in (facts.get("inbox") or {}).get("answers", [])]
     data = {
+        "agent_answers": answers,
         "agents_overnight": agents,
         "git_commits_in_window": facts["git"],
         "track": facts["track"],
@@ -209,8 +241,21 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
     allowed = {p["id"]: set(p["sections"]) for p in plan or [] if p.get("sections")}
     if plan:
         allowed["headlines"] = {"serbia", "world"}
-    if ids != want:
-        errs.append(f"segment order must be {want}, got {ids}")
+    custom = [i for i in ids if str(i).startswith(CUSTOM)]
+    if [i for i in ids if not str(i).startswith(CUSTOM)] != want:
+        errs.append(f"segment order must be {want} (plus up to {MAX_CUSTOM} '{CUSTOM}' segments), "
+                    f"got {ids}")
+    if len(custom) > MAX_CUSTOM:
+        errs.append(f"{len(custom)} custom segments; at most {MAX_CUSTOM}")
+    if custom and (ids[0] in custom or ids[-1] in custom):
+        errs.append("custom segments go between open and close")
+    for s in segs:
+        if str(s.get("id")).startswith(CUSTOM) and not 1 <= len(s.get("shots") or []) <= 5:
+            errs.append(f"custom segment {s.get('id')} needs 1 to 5 shots")
+        if str(s.get("id")).startswith(CUSTOM) and not str(s.get("title") or "").strip():
+            errs.append(f"custom segment {s.get('id')} needs a title")
+    inbox_dir = (facts.get("inbox") or {}).get("dir")
+    roots = [Path(inbox_dir)] if inbox_dir else []
     words = 0
     n_nonverbal = 0
     for s in segs:
@@ -246,10 +291,23 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
                 errs.append(f"{where}: unknown listing {v.get('id')!r}")
             elif t == "agents" and not v.get("rows"):
                 errs.append(f"{where}: agents board without rows")
+            elif t == "file":
+                info, why = media.check(v.get("path"), roots)
+                if not info:
+                    errs.append(f"{where}: file {v.get('path')!r} refused: {why}")
+                elif sh.get("quote_of") or turns(say):
+                    errs.append(f"{where}: a file shot is a single-voice intro, not a quote or dialogue")
+            leaked = media.secrets_in(json.dumps(sh, ensure_ascii=False))
+            if leaked:
+                errs.append(f"{where}: contains what looks like a secret ({leaked[0]}); remove it")
             errs.extend(_check_voices(sh, say, where, corpus))
             errs.extend(_check_quote_photo(sh, where, feature))
-            if s.get("id") in news_segs:
-                srcs = sh.get("sources") or []
+            # A custom segment may cite agents or track like a chat segment; any news id
+            # or URL it cites is still checked.
+            news_refs = [x for x in sh.get("sources") or []
+                         if isinstance(x, str) and re.fullmatch(r"n\d+|https?://\S+", x)]
+            if s.get("id") in news_segs or (str(s.get("id")).startswith(CUSTOM) and news_refs):
+                srcs = (sh.get("sources") or []) if s.get("id") in news_segs else news_refs
                 if not srcs:
                     errs.append(f"{where}: news shot without sources")
                 for src in srcs:
@@ -266,6 +324,8 @@ def validate(script: dict, facts: dict, feature: dict | None, chart_ids: set[str
         errs.append(f"{n_nonverbal} nonverbals; keep it to about 6-10")
     if not script.get("ticker"):
         errs.append("missing ticker")
+    if media.secrets_in(json.dumps(script.get("ticker", []))):
+        errs.append("ticker contains what looks like a secret; remove it")
     return errs
 
 

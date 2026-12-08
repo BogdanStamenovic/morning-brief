@@ -47,6 +47,21 @@ def _snowflake(ts: float) -> int:
     return (int(ts * 1000) - DISCORD_EPOCH_MS) << 22
 
 
+MAX_PAGES = 10
+HANDOFF_CHARS = 3000
+
+
+def _handoff_tail(path: str | None) -> str:
+    """The end of an agent's handoff note: agents append, so the tail is the current state."""
+    if not path:
+        return ""
+    try:
+        text = Path(path).read_text(errors="replace")
+    except OSError:
+        return ""
+    return text[-HANDOFF_CHARS:]
+
+
 def gather_agents(cfg: Settings, since: float, log: Log) -> dict:
     env = read_env_file(cfg["hotline_env"])
     token = env.get("HOTLINE_BOT_TOKEN")
@@ -64,20 +79,30 @@ def gather_agents(cfg: Settings, since: float, log: Log) -> dict:
         ch = a.get("channel_id")
         if not ch or not token:
             continue
+        # Paged: one read of 60 cut 3 of 5 busy channels on 2026-12-07. With `after`, Discord
+        # returns the batch right after the cursor, so page forward until a short batch.
+        msgs: list[dict] = []
+        cursor = after
         try:
-            body = http_get(
-                f"https://discord.com/api/v10/channels/{ch}/messages?limit=60&after={after}",
-                {
-                    "Authorization": f"Bot {token}",
-                    # Discord 403s reads without a DiscordBot UA (hotline CLAUDE.md §13).
-                    "User-Agent": "DiscordBot (https://github.com/BogdanStamenovic/morning-brief, 0.1)",
-                },
-            )
-            msgs = json.loads(body)
+            for _ in range(MAX_PAGES):
+                body = http_get(
+                    f"https://discord.com/api/v10/channels/{ch}/messages?limit=100&after={cursor}",
+                    {
+                        "Authorization": f"Bot {token}",
+                        # Discord 403s reads without a DiscordBot UA (hotline CLAUDE.md §13).
+                        "User-Agent": "DiscordBot (https://github.com/BogdanStamenovic/morning-brief, 0.1)",
+                    },
+                )
+                page = json.loads(body)
+                time.sleep(0.25)
+                msgs += page
+                if len(page) < 100:
+                    break
+                cursor = max(int(m["id"]) for m in page)
         except Exception as e:  # noqa: BLE001 - one channel must not stop the run
             errors.append(f"{a['name']}: {e}")
-            continue
-        time.sleep(0.25)
+            if not msgs:
+                continue
         if not msgs:
             continue
         msgs.sort(key=lambda m: m["timestamp"])
@@ -97,6 +122,7 @@ def gather_agents(cfg: Settings, since: float, log: Log) -> dict:
                 "parent": a.get("parent"),
                 "posts": posts,
                 "n_posts": len(posts),
+                "handoff": _handoff_tail(a.get("handoff")),
             }
         )
     out.sort(key=lambda x: -x["n_posts"])

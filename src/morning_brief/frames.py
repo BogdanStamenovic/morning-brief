@@ -21,9 +21,14 @@ def background_html(shot: dict, seg: dict, ctx: dict) -> tuple[str, bool]:
     """Return (html, ken_burns) for the shot's background."""
     v = shot["visual"]
     t = v["type"]
-    if t in ("photo", "feature_image"):
-        path = (ctx["news_images"].get(v.get("news_id")) if t == "photo"
-                else ctx["feature_images"][v["index"]])
+    if t in ("photo", "feature_image", "file"):
+        # The fallback renderer cannot play a video file; it shows images only.
+        if t == "file":
+            path = v.get("path") if Path(v.get("path") or "").suffix.lower() in (
+                ".png", ".jpg", ".jpeg", ".webp", ".gif") else None
+        else:
+            path = (ctx["news_images"].get(v.get("news_id")) if t == "photo"
+                    else ctx["feature_images"][v["index"]])
         if path:
             uri = Path(path).resolve().as_uri()
             body = (f"<div class='photo-blur' style=\"background-image:url('{uri}')\"></div>"

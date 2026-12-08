@@ -1,5 +1,5 @@
 import React from 'react';
-import {AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Freeze, Img, OffthreadVideo, Sequence, interpolate, staticFile, useCurrentFrame} from 'remotion';
 import {RedExit} from './Bumper';
 import {Chart, Board} from './Markets';
 import {Flare, Logo, StudioBg} from './Open';
@@ -345,11 +345,11 @@ export const LowerThird: React.FC<{tag: string; title: string; sub: string; f: n
 	);
 };
 
-const Credit: React.FC<{text: string; f: number}> = ({text, f}) => {
+const Credit: React.FC<{text: string; f: number; label?: string}> = ({text, f, label = 'Photo'}) => {
 	const p = enter(f, 20, 12);
 	return (
 		<div style={{position: 'absolute', right: 60, top: 130, fontFamily: INTER, fontSize: 22, color: '#e8ecf4', background: 'rgba(0,0,0,.5)', padding: '4px 12px', opacity: p, transform: `translateX(${(1 - p) * 40}px)`, borderRight: `4px solid ${C.red}`}}>
-			Photo: {text}
+			{label}: {text}
 		</div>
 	);
 };
@@ -392,6 +392,34 @@ const Outro: React.FC<{item: ShotItem; f: number; dateLine: string}> = ({item, f
 	);
 };
 
+// ------------------------------------------------------------------ clip
+
+// A video file from the box: its first frame, dimmed, under the anchor's intro, then the
+// whole clip with its own sound. The last frame holds through the shot's tail.
+const Clip: React.FC<{v: Extract<ShotItem['visual'], {type: 'clip'}>; f: number}> = ({v, f}) => {
+	const src = staticFile(v.src);
+	const dim = interpolate(f, [v.from - 12, v.from], [0.55, 0], clamp);
+	const fit: React.CSSProperties = {width: '100%', height: '100%', objectFit: 'contain'};
+	return (
+		<AbsoluteFill style={{background: '#000'}}>
+			{f < v.from && (
+				<Freeze frame={0}>
+					<OffthreadVideo src={src} muted style={fit} />
+				</Freeze>
+			)}
+			<Sequence from={v.from} durationInFrames={v.frames} layout="none">
+				<OffthreadVideo src={src} muted={!v.audio} style={fit} />
+			</Sequence>
+			{f >= v.from + v.frames && (
+				<Freeze frame={Math.max(0, v.frames - 1)}>
+					<OffthreadVideo src={src} muted style={fit} />
+				</Freeze>
+			)}
+			<AbsoluteFill style={{background: `rgba(0,0,0,${dim})`}} />
+		</AbsoluteFill>
+	);
+};
+
 // ------------------------------------------------------------------ shot
 
 export const Shot: React.FC<{item: ShotItem; dateLine: string; featureTitle: string | null}> = ({item, dateLine, featureTitle}) => {
@@ -413,7 +441,10 @@ export const Shot: React.FC<{item: ShotItem; dateLine: string; featureTitle: str
 	else if (v.type === 'agents') body = <Agents rows={v.rows} f={f} />;
 	else if (v.type === 'listing') body = <Listing v={v} f={f} />;
 	else if (v.type === 'card') body = <Card heading={v.heading} bullets={v.bullets} kicker={item.seg_title} f={f} />;
-	else body = <TitleCard title={item.seg_title} dateLine={dateLine} f={f} />;
+	else if (v.type === 'clip') {
+		studio = false;
+		body = <Clip v={v} f={f} />;
+	} else body = <TitleCard title={item.seg_title} dateLine={dateLine} f={f} />;
 	const showL3 = v.type !== 'title' && !quote && !dialogue && (item.lower_third.title || item.lower_third.sub);
 	// a quick light sweep on every cut, so cuts read as produced transitions
 	const sweep = interpolate(f, [0, 9], [-600, 2400], {...clamp, easing: inExpo});
@@ -421,9 +452,10 @@ export const Shot: React.FC<{item: ShotItem; dateLine: string; featureTitle: str
 		<AbsoluteFill style={{overflow: 'hidden'}}>
 			{studio && !quote && <StudioBg frame={f + item.from} tint={item.featured ? '#3a1730' : C.navy3} />}
 			{body}
-			{showL3 && <LowerThird tag={item.seg_title} title={item.lower_third.title} sub={item.lower_third.sub} f={f} dur={item.frames} featured={item.featured} accent={item.accent} />}
+			{showL3 && <LowerThird tag={item.seg_title} title={item.lower_third.title} sub={item.lower_third.sub} f={f} dur={v.type === 'clip' ? v.from : item.frames} featured={item.featured} accent={item.accent} />}
 			{dialogue && !interview && <DualPlates item={item} f={f} />}
 			{item.credit && v.type === 'photo' && !quote && !interview && <Credit text={item.credit} f={f} />}
+			{v.type === 'clip' && f >= v.from && f < v.from + v.frames && <Credit text={item.credit || v.name} f={f - v.from} label="Video" />}
 			{item.featured && <FeaturedStrap title={featureTitle} f={f} />}
 			{f < 10 && item.shot_index > 0 && <div style={{position: 'absolute', top: -100, left: sweep, width: 200, height: 1400, transform: 'rotate(18deg)', background: 'linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.35), rgba(255,255,255,0))'}} />}
 			{item.shot_index === 0 && <RedExit frame={f} />}
